@@ -63,7 +63,12 @@ The install runs from the Debian 13 that OVH delivers, with `bootc install to-ex
    ```
    On first boot, `public-node-netbird-enroll.service` and `public-node-tailscale-enroll.service` join the mesh and delete the keys.
 5. Back to `public_ssh = false` in thomelab-ops and `tofu apply`. (The host's nftables keeps 22 closed on the public side either way.)
-6. Connect: `ssh roukydesbois@carcavelos.<NETBIRD_DNS_DOMAIN>`. Then check `sudo bootc status`, `systemctl --failed` and `sudo nft list table inet public_node`, and make the hostname static too: `sudo hostnamectl set-hostname carcavelos`.
+6. Connect: `ssh roukydesbois@carcavelos.<NETBIRD_DNS_DOMAIN>`, or `tailscale ssh roukydesbois@carcavelos` (Tailscale SSH, for `group:admin`). Make the hostname static, then **reboot once more** before restoring or configuring anything:
+   ```bash
+   sudo hostnamectl set-hostname carcavelos   # DHCP names the box vps-… otherwise; the kernel argument alone isn't enough
+   sudo systemctl reboot
+   ```
+   On the first boot, `--cleanup` prunes podman's unused objects, and the networks of the apps count as unused until their secrets let them start: `podman network ls` shows only `podman` until the next boot recreates them (a restore right after the first boot fails with `network not found`, found in the disaster-recovery test). After the reboot, check `sudo bootc status`, `systemctl --failed`, `podman network ls` (keycloak, netbird, ntfy, vaultwarden, homepage) and `sudo nft list table inet public_node`.
 7. Retype Debian's EFI partition. OVH boots the VPS in BIOS mode, so nothing uses it, but bootupd tries to adopt it at every boot and `bootloader-update.service` fails ("opening EFI dir"). On carcavelos it's `sda15`:
    ```bash
    sudo sfdisk --part-type /dev/sda 15 0FC63DAF-8483-4772-8E79-3D69D8477DE4   # EFI System → Linux filesystem
@@ -178,7 +183,7 @@ From BorgBase instead: `borg list` for the archives, `borg extract ::<archive>` 
 ## Recovery
 
 1. **A bad update**: greenboot rolls back on its own when the required checks fail. Otherwise, run `sudo bootc rollback && sudo systemctl reboot` over SSH.
-2. **NetBird is down**: SSH over Tailscale.
+2. **NetBird is down**: `tailscale ssh roukydesbois@carcavelos` (Tailscale SSH for `group:admin`; plain `ssh` over Tailscale needs a key the device may not have).
 3. **No network access at all**: OVH's KVM console (in the OVH manager) shows the box's own console; or boot the rescue system (`netboot_mode = "rescue"` in tofu, then reboot), mount the root partition and fix `/etc` in the current deployment (`ostree/deploy/default/deploy/*.0/etc`), or reinstall (steps above) and restore the backups.
 
 ## Testing in a VM

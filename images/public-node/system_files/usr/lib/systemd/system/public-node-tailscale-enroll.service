@@ -16,7 +16,10 @@ ExecStartPre=/usr/sbin/restorecon -R /etc/tailscale
 # the host's DNS. With it, everything resolved through 100.100.100.100, which
 # doesn't know NetBird's cluster.local (the Prometheus agent couldn't reach
 # thomelab).
-ExecStart=/usr/bin/tailscale up --netfilter-mode=off --ssh=false --accept-dns=false --auth-key=file:/etc/tailscale/authkey
+# --ssh: Tailscale SSH (thomelab-ops#288), the break-glass way in without an SSH
+# key on the device; who may log in is the tailnet ACL's "ssh" section
+# (group:admin as roukydesbois). OpenSSH keeps serving NetBird's side.
+ExecStart=/usr/bin/tailscale up --netfilter-mode=off --ssh=true --accept-dns=false --auth-key=file:/etc/tailscale/authkey
 ExecStartPost=/usr/bin/rm -f /etc/tailscale/authkey
 Restart=on-failure
 RestartSec=60

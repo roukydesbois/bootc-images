@@ -19,6 +19,18 @@ Backups (nas-backup.timer, borgmatic with /etc/borgmatic.d) need, all mode 0600:
 
 Test with: sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/nas-argon-eon/borg.env borgmatic list --last 3
 
+The garage-buckets job (off-site copy of the cnpg-thomelab and openbao-snapshots
+buckets) also needs, mode 0600, the read-only Garage key that thomelab-ops
+tofu/garage writes to OpenBao nas/garage-backup-copy:
+
+/etc/nas-argon-eon/garage-backup-copy.env
+  ACCESS_KEY_ID=<from bao kv get secret/nas/garage-backup-copy>
+  ACCESS_SECRET_KEY=<same>
+  REGION=garage
+
+Without it, that job alone is skipped (a "soft failure"); the others still run.
+Test with: sudo /usr/libexec/nas-argon-eon/garage-buckets-prepare && sudo du -sh /var/srv/hdd4tb/garage-buckets-copy/*
+
 Firewall (nas-firewall.service, /usr/share/nas-argon-eon/firewall.nft) stays off
 until /etc/nas-argon-eon/firewall-local.nft exists. It says who may connect
 (IPv4 ranges; the mesh, wt0, is always allowed):

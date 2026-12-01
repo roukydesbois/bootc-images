@@ -2,7 +2,7 @@
 Description=Backups to BorgBase (borgmatic, /etc/borgmatic.d)
 Wants=network-online.target
 After=network-online.target
-RequiresMountsFor=/export/thomelab-dynamic-1tb-ssd /export/thomelab-dynamic-2tb-ssd /var/srv/ssd1tb
+RequiresMountsFor=/export/thomelab-dynamic-1tb-ssd /export/thomelab-dynamic-2tb-ssd /export/thomelab-dynamic-4tb-hdd /var/srv/ssd1tb /var/srv/hdd4tb
 OnFailure=bootc-images-notify-failure@%n.service
 
 [Service]

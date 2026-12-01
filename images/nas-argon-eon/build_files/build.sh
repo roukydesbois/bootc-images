@@ -52,8 +52,9 @@ echo "$(cut -d' ' -f1 "$zellij_tmp/zellij.sha256sum")  $zellij_tmp/zellij" | sha
 install -m 0755 "$zellij_tmp/zellij" /usr/bin/zellij
 rm -rf "$zellij_tmp"
 
-# Backups to BorgBase (see /etc/borgmatic.d)
-dnf5 install -y borgmatic borgbackup
+# Backups to BorgBase (see /etc/borgmatic.d). rclone: garage-buckets-prepare
+# copies the cluster's backup buckets out of Garage first (#159)
+dnf5 install -y borgmatic borgbackup rclone
 
 # Cockpit web console: system, storage (LUKS/btrfs/disks), network, SELinux, the
 # Garage container, files, and bootc deployments (cockpit-ostree). No weak deps:

@@ -106,6 +106,8 @@ Daily at 03:30 (`nas-backup.timer`; after a missed run, at the next boot once ch
 | `paperless` | Paperless media | |
 | `cryptpad-files` | CryptPad blobs | |
 | `garage` | Garage config + metadata | Garage's own metadata snapshots (`meta/snapshots`) |
+| `garage-buckets` | the `cnpg-thomelab` and `openbao-snapshots` buckets, mirrored first by `garage-buckets-prepare` (rclone, read-only key, host-local `/etc/nas-argon-eon/garage-backup-copy.env`): the only other copy of the cluster's Postgres backups and OpenBao snapshots | the other buckets (Longhorn/Velero backups: too big for the plan) |
+| `karakeep-assets` | Karakeep assets (page archives, screenshots, images) | videos, listed by `karakeep-video-excludes` from each asset's `metadata.json`. No btrfs snapshot for this job: the generated excludes wouldn't match snapshot paths |
 | `system` | `/etc`, `/var/lib/netbird`, and from `system-backup-prepare`: each data disk's LUKS header, the `/etc` files changed from the image (`ostree admin config-diff`), `bootc status` | `/var/home` |
 
 - Each source's btrfs subvolume is snapshotted first, so the backup is consistent while the apps keep writing.

@@ -28,6 +28,7 @@ Changes from Argon's scripts:
 
 - The power button uses the libgpiod flavour of Argon's script, which supports libgpiod v2 as shipped by Fedora. Fedora 45's `python3-libgpiod` installs its compiled `_ext` in the wrong directory, so the build links it back into place and checks that `import gpiod, smbus` works.
 - `argoneond` only sets the system clock from the RTC when the RTC is *ahead* of it. Upstream always copied it, so an unreadable RTC (read as 2000-01-01) set the clock back to 2000 over NTP.
+- `argononed` also writes the fan speed it set and the HDD temperatures it read to node_exporter's textfile collector (see [Metrics](#metrics)).
 
 Status of the machine can be checked with `python3 /usr/share/argon/argonstatus.py` or `python3 /usr/share/argon/argondashboard.py`.
 
@@ -128,6 +129,7 @@ The agent also scrapes:
 
 - No SMART exporter: polling SMART through the Argon EON's USB-SATA bridge every few minutes (smartctl_exporter, 19–20 November 2026) was followed by two bridge resets within a day, which forced a disk's btrfs read-only each time. SMART stays with `nas-smart-check` (daily) and smartd's self-tests.
 - Garage's own metrics (admin API, `127.0.0.1:3903/metrics`). If `garage.toml` sets `metrics_token`, copy it into `/etc/nas-argon-eon/prometheus/garage-metrics-token`; it's created empty, which works when no token is set. A wrong or missing token shows as the `garage` target down on thomelab.
+- The Argon EON fan, from `argononed` (`/var/lib/node-exporter/textfile/argon_fan.prom`, rewritten every 30–60 s): `argon_fan_speed_percent`, the duty cycle last set on the case (no tachometer, so no RPM), and `argon_hdd_temp_celsius{device,model}`, the HDD temperatures its fan curve reads anyway (no extra SMART polling). The file is removed when the service stops, so a stopped daemon shows as no data, not a stale speed. Graphed on thomelab's *Node hardware* Grafana dashboard.
 - The time of the last successful backup, `nas_backup_last_success_timestamp_seconds`. `nas-backup.service` writes it to `/var/lib/node-exporter/textfile` and node_exporter serves it. thomelab alerts with `NasBackupStale` when it gets old. The agent's write-ahead log (`/var/lib/prometheus-agent`) holds samples while thomelab is unreachable. Same setup as the public node.
 
 ### NetBird SSH

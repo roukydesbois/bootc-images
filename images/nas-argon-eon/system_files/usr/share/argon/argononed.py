@@ -172,6 +172,42 @@ def load_fanhddconfig():
 		fanhddconfig = []
 	return fanhddconfig
 
+# Not in Argon's script (bootc-images#157): the fan speed set on the case and
+# the HDD temperatures read for the HDD curve, for node_exporter's textfile
+# collector (thomelab's Node hardware dashboard). The case has no tachometer,
+# so this is the duty cycle, not RPM. No extra SMART reads: these are the
+# ones the fan curve does anyway. Written aside then renamed, so the exporter
+# never reads half a file; argononed.service removes it when it stops.
+METRICS_FILE = "/var/lib/node-exporter/textfile/argon_fan.prom"
+
+def write_metrics(fanspeed, hddtemps):
+	lines = []
+	if fanspeed is not None:
+		lines += [
+			"# HELP argon_fan_speed_percent Fan duty cycle last set on the Argon EON case (0-100).",
+			"# TYPE argon_fan_speed_percent gauge",
+			"argon_fan_speed_percent {}".format(fanspeed),
+		]
+	if len(hddtemps) > 0:
+		lines += [
+			"# HELP argon_hdd_temp_celsius HDD temperature read by argononed (SMART Temperature_Celsius).",
+			"# TYPE argon_hdd_temp_celsius gauge",
+		]
+		for dev in sorted(hddtemps):
+			try:
+				with open("/sys/block/{}/device/model".format(dev)) as fp:
+					model = fp.read().strip()
+			except OSError:
+				model = ""
+			model = model.replace("\\", "").replace("\"", "")
+			lines.append("argon_hdd_temp_celsius{{device=\"{}\",model=\"{}\"}} {}".format(dev, model, hddtemps[dev]))
+	try:
+		with open(METRICS_FILE + ".tmp", "w") as fp:
+			fp.write("\n".join(lines) + "\n" if lines else "")
+		os.replace(METRICS_FILE + ".tmp", METRICS_FILE)
+	except OSError:
+		pass
+
 # This function is the thread that monitors temperature and sets the fan speed
 # The value is fed to get_fanspeed to get the new fan speed
 # To prevent unnecessary fluctuations, lowering fan speed is delayed by 30 seconds
@@ -186,17 +222,22 @@ def temp_check():
 	fanhddconfig = load_fanhddconfig()
 
 	prevspeed=INITIALSPEEDVAL
+	appliedspeed = None	# last speed the case accepted (metrics only)
 	while True:
 		# Speed based on CPU Temp
 		val = argonsysinfo_getcputemp()
 		newspeed = get_fanspeed(val, fanconfig)
-		# Speed based on HDD Temp
-		val = argonsysinfo_getmaxhddtemp()
+		# Speed based on HDD Temp. Same reads as argonsysinfo_getmaxhddtemp,
+		# kept per disk for the metrics
+		hddtemps = argonsysinfo_gethddtemp()
+		val = max(hddtemps.values(), default=0)
 		tmpspeed = get_fanspeed(val, fanhddconfig)
 
 		# Use faster fan speed
 		if tmpspeed > newspeed:
 			newspeed = tmpspeed
+
+		write_metrics(appliedspeed, hddtemps)
 
 		if prevspeed == newspeed:
 			time.sleep(30)
@@ -211,6 +252,10 @@ def temp_check():
 				argonregister_setfanspeed(bus, 100, argonregsupport)
 				# Set fan speed has sleep
 			argonregister_setfanspeed(bus, newspeed, argonregsupport)
+			# setfanspeed does nothing without the I2C bus
+			if bus is not None:
+				appliedspeed = newspeed
+				write_metrics(appliedspeed, hddtemps)
 			time.sleep(30)
 		except IOError:
 			time.sleep(60)

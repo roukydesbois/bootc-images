@@ -8,5 +8,7 @@ Type=simple
 Restart=always
 RemainAfterExit=true
 ExecStart=/usr/bin/python3 /usr/share/argon/argononed.py SERVICE
+# Its fan metrics (bootc-images#157): no fan data rather than a stale value
+ExecStopPost=/usr/bin/rm -f /var/lib/node-exporter/textfile/argon_fan.prom
 [Install]
 WantedBy=multi-user.target

@@ -31,6 +31,13 @@ tofu/garage writes to OpenBao nas/garage-backup-copy:
 Without it, that job alone is skipped (a "soft failure"); the others still run.
 Test with: sudo /usr/libexec/nas-argon-eon/garage-buckets-prepare && sudo du -sh /var/srv/hdd4tb/garage-buckets-copy/*
 
+Tailscale (the emergency path when NetBird is down): put the one-off tag:nas key
+from thomelab-ops tofu/tailscale (tofu output -json tailscale_keys | jq -r .evora)
+in /etc/tailscale/authkey (dir 0700, file 0600), then
+sudo systemctl start nas-tailscale-enroll. The key is used once and deleted.
+Test with: tailscale status, and from a tailnet admin device:
+tailscale ssh roukydesbois@evora
+
 Firewall (nas-firewall.service, /usr/share/nas-argon-eon/firewall.nft) stays off
 until /etc/nas-argon-eon/firewall-local.nft exists. It says who may connect
 (IPv4 ranges; the mesh, wt0, is always allowed):

@@ -1,0 +1,28 @@
+# Join Tailscale (the emergency path when NetBird is down, bootc-images#163)
+# with a one-off tag:nas key put on the machine by hand (see
+# /etc/nas-argon-eon/README), then delete it. Runs whenever the key file is
+# there, so it also works on a machine that's already installed.
+[Unit]
+# ntfy alert with the end of the journal when it fails (common/)
+OnFailure=bootc-images-notify-failure@%n.service
+Description=Join Tailscale with the one-off key in /etc/tailscale/authkey
+ConditionPathExists=/etc/tailscale/authkey
+Requires=tailscaled.service
+After=tailscaled.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/sbin/restorecon -R /etc/tailscale
+# --netfilter-mode=off: Tailscale's rules would drop NetBird's 100.122.x
+# traffic (see tailscale-netfilter-off.service); our firewall accepts
+# tailscale0 itself. --accept-dns=false: break-glass only, it must not take
+# over the host's DNS. --ssh: Tailscale SSH, the way in without an SSH key on
+# the device; who may log in is the tailnet ACL's "ssh" section.
+ExecStart=/usr/bin/tailscale up --netfilter-mode=off --ssh=true --accept-dns=false --auth-key=file:/etc/tailscale/authkey
+ExecStartPost=/usr/bin/rm -f /etc/tailscale/authkey
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

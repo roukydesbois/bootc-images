@@ -5,7 +5,7 @@ set -uo pipefail
 rc=0
 warn() { echo "$1" >&2; rc=1; }
 
-for unit in netbird.service node-exporter.service prometheus-agent.service \
+for unit in netbird.service tailscaled.service node-exporter.service prometheus-agent.service \
     argononed.service argoneond.service; do
     # Masked by hand (as after the Fedora 45 upgrade) means no fan control
     [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = masked ] && warn "$unit is masked"

@@ -60,6 +60,7 @@ podman run --rm "$image" sh -c '
 
 # The system backup's helper parses, and every borgmatic job validates
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/system-backup-prepare
+podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/tang-check
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/garage-buckets-prepare
 podman run --rm "$image" python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' /usr/libexec/nas-argon-eon/karakeep-video-excludes
 podman run --rm "$image" rclone version >/dev/null

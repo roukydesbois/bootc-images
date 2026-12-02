@@ -22,3 +22,24 @@ http:
         contentTypeNosniff: true
         referrerPolicy: strict-origin-when-cross-origin
         frameDeny: true
+    # HSTS alone, for apps that set their other headers themselves and frame
+    # their own origin (Vaultwarden), #169
+    hsts:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+    # Per client IP, on login form submissions only (#169): a layer below
+    # Keycloak's brute-force detection, which counts per account
+    login-ratelimit:
+      rateLimit:
+        average: 10
+        period: 1m
+        burst: 10
+
+# TLS for Traefik's own routes (#169). TLS 1.2 is already Traefik v3's
+# minimum; stated here so it doesn't depend on a default. The passthrough to
+# netbird-proxy terminates TLS itself and isn't affected.
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12

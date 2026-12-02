@@ -1,10 +1,12 @@
-# Vaultwarden. No secure-headers middleware: it sets its own.
+# Vaultwarden. Not secure-headers: it sets its own (and frames its own
+# origin), all but HSTS, added here (#169).
 http:
   routers:
     vaultwarden:
       rule: Host(`passwords.thomelab.net`)
       entryPoints: [websecure]
       service: vaultwarden
+      middlewares: [hsts]
   services:
     vaultwarden:
       loadBalancer:

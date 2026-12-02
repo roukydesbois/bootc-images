@@ -76,6 +76,7 @@ systemctl enable cockpit.socket
 # Disk health and update notifications (ntfy, see /etc/nas-argon-eon/README)
 systemctl enable smartd.service
 systemctl enable nas-smart-check.timer nas-btrfs-errors.timer nas-check-update.timer
+systemctl enable nas-tang-check.timer
 systemctl enable nas-backup.timer
 # The Pi has no clock Linux reads at boot, so each boot starts with an old date.
 # OnCalendar timers wait for time-sync.target, but without chrony-wait nothing

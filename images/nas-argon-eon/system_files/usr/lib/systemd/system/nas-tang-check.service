@@ -1,0 +1,8 @@
+[Unit]
+Description=Check that the data disks' Tang server answers (metric for thomelab)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/nas-argon-eon/tang-check

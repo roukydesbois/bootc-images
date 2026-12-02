@@ -1,0 +1,42 @@
+#!/bin/bash
+# Run by nas-tang-check.timer (#171): can the data disks' Tang server be
+# reached? Reads the Tang URL(s) from the disks' own clevis bindings (so no
+# address in this public image), fetches each one's /adv, and writes the
+# result for node_exporter's textfile collector: nas_tang_reachable is 1
+# when every Tang URL answered with an advertisement. thomelab alerts on it
+# (NasTangUnreachable): the disks unlock through Tang at boot, and OpenBao's
+# auto-unseal uses the same server. Written aside then renamed, so the
+# exporter never reads half a file. Always exits 0: the alert is the signal.
+set -uo pipefail
+dir=/var/lib/node-exporter/textfile
+
+urls=$(
+    awk '$1 !~ /^#/ && NF >= 2 {print $2}' /etc/crypttab |
+    while read -r spec; do
+        case "$spec" in
+            UUID=*) dev=$(blkid -U "${spec#UUID=}") ;;
+            *) dev=$spec ;;
+        esac
+        [ -n "$dev" ] && clevis luks list -d "$dev" 2>/dev/null
+    done | grep -o '"url":"[^"]*"' | cut -d'"' -f4 | sort -u
+)
+
+reachable=1
+[ -n "$urls" ] || reachable=0
+for url in $urls; do
+    if ! curl -fsS --max-time 10 "$url/adv" | grep -q '"payload"'; then
+        echo "tang-check: $url/adv did not answer" >&2
+        reachable=0
+    fi
+done
+
+{
+    echo "# HELP nas_tang_reachable 1 when every Tang server the data disks are bound to answered /adv."
+    echo "# TYPE nas_tang_reachable gauge"
+    echo "nas_tang_reachable $reachable"
+    echo "# HELP nas_tang_last_check_timestamp_seconds When tang-check last ran."
+    echo "# TYPE nas_tang_last_check_timestamp_seconds gauge"
+    echo "nas_tang_last_check_timestamp_seconds $(date +%s)"
+} >"$dir/nas_tang.prom.tmp"
+mv -f "$dir/nas_tang.prom.tmp" "$dir/nas_tang.prom"
+exit 0

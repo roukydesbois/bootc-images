@@ -60,6 +60,7 @@ Each disk is mounted whole (top-level subvolume) under `/var/srv/<disk>`, and it
 `nas-firewall.service` loads its own nftables table (`/usr/share/nas-argon-eon/firewall.nft`) before the network comes up. NetBird's and podman's tables are left alone. Inbound connections are dropped except:
 
 - the NetBird mesh (`wt0`, NetBird's ACLs decide) and NetBird's WireGuard port
+- Tailscale (`tailscale0`, the tailnet ACL's `tag:nas` rules decide) and its direct-connection port (41641/udp)
 - from the **clients** set: NFS (2049, and for v3 rpcbind 111, mountd 20048, statd 662, lockd 32803/32769, pinned in `/etc/nfs.conf.d/`) and Garage's S3, web and admin ports
 - from the **admins** set: SSH, Cockpit, Garage's admin API
 
@@ -145,6 +146,14 @@ sudo netbird status -d | grep -i ssh    # SSH Server: Enabled
 
 NetBird's SSH server starts sessions through `login`, which SELinux blocks by default (netbirdio/netbird#4931). The image ships a one-rule policy module allowing just that transition (`/usr/share/nas-argon-eon/selinux/netbird-ssh-login.cil`).
 
+### Tailscale (emergency path)
+
+When NetBird is down (its management and Keycloak both run on carcavelos), Tailscale is the way in, as on public-node: Tailscale SSH (`tailscale ssh roukydesbois@evora`) or OpenSSH and Cockpit (22, 9090) from tailnet admins. The `tag:nas` ACL and the one-off key live in thomelab-ops (`tofu/tailscale`). Enroll once: put the key in `/etc/tailscale/authkey` (see `/etc/nas-argon-eon/README`), then `sudo systemctl start nas-tailscale-enroll`, which joins with `--netfilter-mode=off --ssh=true --accept-dns=false` and deletes the key.
+
+`tailscale-netfilter-off.service` keeps Tailscale's netfilter rules off: they drop `100.64.0.0/10` traffic that doesn't come from `tailscale0`, which is also NetBird's range, so NetBird's DNS and SSH would break. Our firewall accepts `tailscale0` itself.
+
+Tailscale SSH starts sessions through `login` like NetBird SSH. If SELinux blocks it the same way (see above), OpenSSH over Tailscale with a key from the list still works.
+
 ### Updates
 
 Automatic updates are off (`bootc-fetch-apply-updates.timer` is masked): a reboot takes NFS and Garage down. `nas-check-update.timer` sends a ntfy notification when a new image is available. Update by hand when convenient:
@@ -157,7 +166,7 @@ sudo nas-update
 
 `sudo bootc rollback` goes back to the previous image.
 
-**greenboot** checks every boot. The required checks (`/usr/lib/greenboot/check/required.d`) must pass, or the Pi reboots and, after a few failed attempts, goes back to the previous image. They are sshd running and Garage's unit generated. Then, once the data disks are mounted: NFS serving its exports and Garage answering `/health`. The disks unlock through Tang on another host. If they aren't mounted after 5 minutes, the disk checks are skipped instead of rolling back a good image. `wanted.d` only logs warnings: NetBird, the metrics units, the Argon fan/RTC services (also when masked), the disks unlocked. A failed health check sends a ntfy alert. Check the result with `journalctl -b -u greenboot-healthcheck`.
+**greenboot** checks every boot. The required checks (`/usr/lib/greenboot/check/required.d`) must pass, or the Pi reboots and, after a few failed attempts, goes back to the previous image. They are sshd running and Garage's unit generated. Then, once the data disks are mounted: NFS serving its exports and Garage answering `/health`. The disks unlock through Tang on another host. If they aren't mounted after 5 minutes, the disk checks are skipped instead of rolling back a good image. `wanted.d` only logs warnings: NetBird, Tailscale, the metrics units, the Argon fan/RTC services (also when masked), the disks unlocked. A failed health check sends a ntfy alert. Check the result with `journalctl -b -u greenboot-healthcheck`.
 
 If the first boot with greenboot fails its checks, GRUB can be left with `boot_counter=-1` and boot the rollback entry after the next update (seen on the public node). Reset it with `sudo mount -o remount,rw /boot && sudo grub2-editenv /boot/grub2/grubenv unset boot_counter && sudo grub2-editenv /boot/grub2/grubenv set boot_success=1`. A stale `/etc/motd.d/boot-status` from Fedora IoT's own greenboot can be deleted.
 

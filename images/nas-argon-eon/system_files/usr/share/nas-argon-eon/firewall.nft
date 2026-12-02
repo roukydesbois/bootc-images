@@ -42,6 +42,10 @@ table inet nas_argon_eon {
 		iifname "wt0" accept
 		# NetBird's WireGuard port, for direct connections to other peers
 		udp dport 51820 accept
+		# Tailscale, the emergency path (#163): its ACL (tag:nas) decides what
+		# gets in, as NetBird's does on wt0. 41641: direct connections.
+		iifname "tailscale0" accept
+		udp dport 41641 accept
 
 		# Containers on a podman network resolve names through aardvark-dns
 		# on their bridge's gateway, i.e. this host

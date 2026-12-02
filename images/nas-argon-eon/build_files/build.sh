@@ -35,6 +35,11 @@ dnf5 install -y greenboot
 # admins. The peer is enrolled on the machine with a setup key (README).
 dnf5 install -y --setopt=tsflags=noscripts netbird
 semodule -i /usr/share/nas-argon-eon/selinux/netbird-ssh-login.cil
+# Tailscale: the emergency path when NetBird is down (#163), as on public-node.
+# The repo is only needed at build time.
+curl -fsSL --retry 3 -o /etc/yum.repos.d/tailscale.repo https://pkgs.tailscale.com/stable/fedora/tailscale.repo
+dnf5 install -y tailscale
+rm /etc/yum.repos.d/tailscale.repo
 
 # zellij, terminal multiplexer for SSH sessions (config: /etc/zellij from
 # common/). Upstream's static "no-web" build: Fedora and EPEL don't package
@@ -79,6 +84,7 @@ systemctl enable nas-backup.timer
 # reboot). chrony-wait waits for at most 180 s.
 systemctl enable chrony-wait.service
 systemctl enable netbird.service
+systemctl enable tailscaled.service tailscale-netfilter-off.service nas-tailscale-enroll.service
 systemctl enable nas-btrfs-scrub-ssd1tb.timer nas-btrfs-scrub-ssd2tb.timer nas-btrfs-scrub-hdd4tb.timer
 systemctl enable argononed.service
 systemctl enable argoneond.service

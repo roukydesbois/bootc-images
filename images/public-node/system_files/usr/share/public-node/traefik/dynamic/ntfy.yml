@@ -7,6 +7,8 @@ http:
       rule: Host(`ntfy.thomelab.net`)
       entryPoints: [websecure]
       service: ntfy
+      # It sent no security headers at all (#169)
+      middlewares: [secure-headers]
   services:
     ntfy:
       loadBalancer:

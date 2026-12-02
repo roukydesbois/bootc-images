@@ -7,6 +7,20 @@ global:
 log:
   level: INFO
 
+# Access logs (#169): JSON on stdout, so journald keeps them with the
+# container (journalctl -u traefik). Host network, so ClientHost is the real
+# client address. Only Traefik's own HTTP routes: the TLS passthrough to
+# netbird-proxy is TCP and isn't logged here. Request headers dropped
+# (cookies, tokens); the rest kept.
+accessLog:
+  format: json
+  fields:
+    defaultMode: keep
+    headers:
+      defaultMode: drop
+      names:
+        User-Agent: keep
+
 entryPoints:
   # HTTP to HTTPS is a low-priority route (dynamic/00-common.yml), not the
   # entrypoint redirection: on the public cluster that got in the way of

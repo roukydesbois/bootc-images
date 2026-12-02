@@ -6,6 +6,14 @@ http:
       rule: Host(`sso.thomelab.net`)
       entryPoints: [websecure]
       service: keycloak
+    # Login form submissions (username/password, OTP, passkey): rate-limited
+    # per client IP (#169). Everything else (pages, assets, OIDC token and
+    # userinfo calls from apps and NetBird) goes through the router above.
+    keycloak-login:
+      rule: Host(`sso.thomelab.net`) && Method(`POST`) && PathRegexp(`^/realms/[^/]+/login-actions/`)
+      entryPoints: [websecure]
+      service: keycloak
+      middlewares: [login-ratelimit]
   services:
     keycloak:
       loadBalancer:

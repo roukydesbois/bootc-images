@@ -2,9 +2,11 @@
 # the 4 TB HDD is the only copy of every CNPG base backup + WAL
 # (cnpg-thomelab) and OpenBao Raft snapshot (openbao-snapshots); the `garage`
 # job takes only Garage's config and metadata. garage-buckets-prepare syncs
-# the two buckets into a local directory with a read-only key, then this job
-# archives that directory. Longhorn/Velero backups stay on the NAS (too big
-# for the BorgBase plan). Repo URL, passphrase and SSH key are host-local
+# the Nextcloud, Paperless and Immich CNPG backups and the OpenBao snapshots
+# into a local directory with a read-only key, then this job archives that
+# directory. The Matrix and litellm databases can be recreated (#161), and
+# Longhorn/Velero backups are too big for the BorgBase plan: both stay on
+# the NAS only. Repo URL, passphrase and SSH key are host-local
 # (see /etc/nas-argon-eon/README).
 repositories:
   - path: ${BORGBASE_REPO}

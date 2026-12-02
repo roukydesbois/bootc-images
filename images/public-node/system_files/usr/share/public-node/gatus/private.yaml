@@ -187,7 +187,11 @@ endpoints:
   - type: ntfy
 - name: garage
   group: Infrastructure
-  url: "https://garage-admin.thomelab.net/health"
+  # The NAS's NetBird peer directly (#167): garage-admin.thomelab.net, the
+  # public name for Garage's admin API, is gone. NetBird policy "evora -
+  # Garage admin API" lets carcavelos reach tcp/3903; Gatus runs on the host
+  # network, which resolves NetBird names.
+  url: "http://evora.internal.thomelab:3903/health"
   interval: 60s
   conditions:
   - "[STATUS] == 200"

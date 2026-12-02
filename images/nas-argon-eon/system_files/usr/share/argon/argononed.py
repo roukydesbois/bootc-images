@@ -20,6 +20,7 @@
 
 import sys
 import os
+import glob
 import time
 from threading import Thread
 from queue import Queue
@@ -180,6 +181,19 @@ def load_fanhddconfig():
 # never reads half a file; argononed.service removes it when it stops.
 METRICS_FILE = "/var/lib/node-exporter/textfile/argon_fan.prom"
 
+# The disk's LUKS mapping from /etc/crypttab (hdd4tb, ssd2tb, ssd1tb): the
+# USB-SATA bridge reports every model as "SATA", and sdX letters can change
+# between boots. Found through the device-mapper holder of the disk or of one
+# of its partitions; the device name while the disk is still locked.
+def disk_name(dev):
+	for holder in glob.glob("/sys/block/{0}/holders/*".format(dev)) + glob.glob("/sys/block/{0}/{0}*/holders/*".format(dev)):
+		try:
+			with open(holder + "/dm/name") as fp:
+				return fp.read().strip()
+		except OSError:
+			continue
+	return dev
+
 def write_metrics(fanspeed, hddtemps):
 	lines = []
 	if fanspeed is not None:
@@ -194,13 +208,8 @@ def write_metrics(fanspeed, hddtemps):
 			"# TYPE argon_hdd_temp_celsius gauge",
 		]
 		for dev in sorted(hddtemps):
-			try:
-				with open("/sys/block/{}/device/model".format(dev)) as fp:
-					model = fp.read().strip()
-			except OSError:
-				model = ""
-			model = model.replace("\\", "").replace("\"", "")
-			lines.append("argon_hdd_temp_celsius{{device=\"{}\",model=\"{}\"}} {}".format(dev, model, hddtemps[dev]))
+			name = disk_name(dev).replace("\\", "").replace("\"", "")
+			lines.append("argon_hdd_temp_celsius{{device=\"{}\",name=\"{}\"}} {}".format(dev, name, hddtemps[dev]))
 	try:
 		with open(METRICS_FILE + ".tmp", "w") as fp:
 			fp.write("\n".join(lines) + "\n" if lines else "")

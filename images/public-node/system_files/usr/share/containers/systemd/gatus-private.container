@@ -40,10 +40,18 @@ NoNewPrivileges=true
 # and triggered OnFailure alerts (seen at every reboot). 137 (SIGKILL, OOM)
 # still counts as a failure.
 SuccessExitStatus=143
+# podman copies /etc/resolv.conf when the container starts, and at boot
+# NetBird only takes over DNS a few minutes in: started earlier, Gatus keeps
+# the provider's resolver and its checks on mesh names (garage:
+# evora.internal.thomelab) fail (#172, same as prometheus-agent.container).
+# Wait until that name resolves on the host (at most 10 minutes, then start
+# anyway).
+ExecStartPre=/bin/sh -c 'for i in $$(seq 1 120); do getent hosts evora.internal.thomelab >/dev/null && exit 0; sleep 5; done; exit 0'
 # Wait until Keycloak answers locally (127.0.0.1:8090), so this doesn't start,
 # fail and alert while Keycloak is still booting
 ExecStartPre=/bin/sh -c 'until curl -fs -o /dev/null http://127.0.0.1:8090/realms/self-hosted-apps/.well-known/openid-configuration; do sleep 5; done'
-TimeoutStartSec=600
+# Both waits together can take up to ~20 minutes at boot
+TimeoutStartSec=25min
 Restart=always
 RestartSec=10
 

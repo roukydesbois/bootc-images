@@ -1,0 +1,34 @@
+#!/bin/bash
+# Run by borgmatic before the "garage-buckets" job (/etc/borgmatic.d/garage-buckets.yaml):
+# mirror the cluster's backup buckets from Garage into a local directory, which
+# the job then archives to BorgBase. Read-only key, host-local in
+# /etc/nas-argon-eon/garage-backup-copy.env (see /etc/nas-argon-eon/README).
+# `rclone sync` makes the copy match the bucket, deletions included: what CNPG
+# and the snapshot agent pruned leaves the copy too; borg's retention keeps the
+# history.
+set -euo pipefail
+env=/etc/nas-argon-eon/garage-backup-copy.env
+out=/var/srv/hdd4tb/garage-buckets-copy
+buckets=(cnpg-thomelab openbao-snapshots)
+
+if [[ ! -r $env ]]; then
+    echo "garage-buckets: $env missing, skipping this job (see /etc/nas-argon-eon/README)" >&2
+    # borgmatic soft failure: skip this configuration file, not the whole run
+    exit 75
+fi
+# shellcheck source=/dev/null
+source "$env"
+: "${ACCESS_KEY_ID:?missing in $env}" "${ACCESS_SECRET_KEY:?missing in $env}"
+
+# An rclone remote defined from the environment: no config file to manage
+export RCLONE_CONFIG_GARAGE_TYPE=s3
+export RCLONE_CONFIG_GARAGE_PROVIDER=Other
+export RCLONE_CONFIG_GARAGE_ENDPOINT=http://127.0.0.1:3900
+export RCLONE_CONFIG_GARAGE_REGION="${REGION:-garage}"
+export RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID="$ACCESS_KEY_ID"
+export RCLONE_CONFIG_GARAGE_SECRET_ACCESS_KEY="$ACCESS_SECRET_KEY"
+
+install -d -m 0700 "$out"
+for bucket in "${buckets[@]}"; do
+    rclone sync --log-level NOTICE "garage:$bucket" "$out/$bucket"
+done

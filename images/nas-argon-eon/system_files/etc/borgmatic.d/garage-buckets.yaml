@@ -1,0 +1,38 @@
+# Off-site copy of the cluster's backups (bootc-images#159). Garage's data on
+# the 4 TB HDD is the only copy of every CNPG base backup + WAL
+# (cnpg-thomelab) and OpenBao Raft snapshot (openbao-snapshots); the `garage`
+# job takes only Garage's config and metadata. garage-buckets-prepare syncs
+# the two buckets into a local directory with a read-only key, then this job
+# archives that directory. Longhorn/Velero backups stay on the NAS (too big
+# for the BorgBase plan). Repo URL, passphrase and SSH key are host-local
+# (see /etc/nas-argon-eon/README).
+repositories:
+  - path: ${BORGBASE_REPO}
+    label: borgbase
+encryption_passcommand: cat /etc/nas-argon-eon/borg-passphrase
+ssh_command: ssh -i /etc/nas-argon-eon/borgbase-ssh-key -o StrictHostKeyChecking=accept-new
+retries: 3
+retry_wait: 60
+borg_exit_codes:
+  - code: 107
+    treat_as: error
+# Without its credentials file, the helper exits 75: borgmatic skips this job
+# only (a "soft failure"), the other jobs still run.
+commands:
+  - before: action
+    when:
+      - create
+    run:
+      - /usr/libexec/nas-argon-eon/garage-buckets-prepare
+keep_daily: 7
+keep_weekly: 4
+keep_monthly: 3
+# Base backups and WAL are already gzip-compressed
+compression: lz4
+archive_name_format: "garage-buckets-{now:%Y-%m-%d_%H-%M-%S}"
+match_archives: "sh:garage-buckets-*"
+patterns:
+  - R /var/srv/hdd4tb/garage-buckets-copy
+# The repository check runs from nextcloud-data.yaml only (same repo for all jobs)
+skip_actions:
+  - check

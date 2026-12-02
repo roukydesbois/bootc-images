@@ -1,0 +1,37 @@
+#!/usr/bin/python3
+"""Run by borgmatic before the "karakeep-assets" job: list Karakeep's video
+assets as borg exclude patterns.
+
+Each asset is a directory <user>/<asset>/ holding the file and a
+metadata.json with its contentType. Every directory whose contentType is
+video/* becomes a `pp:` (path prefix) line in the exclude file. A
+metadata.json that can't be read keeps its asset in the backup: better a
+video too many than a page archive missing. Written aside, then renamed.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+ASSETS = Path("/export/thomelab-dynamic-4tb-hdd/karakeep-karakeep-assets")
+OUT = Path("/var/lib/nas-argon-eon/karakeep-video-excludes")
+
+if not ASSETS.is_dir():
+    sys.exit(f"karakeep-video-excludes: {ASSETS} not found")
+
+lines, videos, unreadable = [], 0, 0
+for meta in sorted(ASSETS.glob("**/metadata.json")):
+    try:
+        content_type = json.loads(meta.read_text()).get("contentType", "")
+    except (OSError, ValueError, AttributeError):
+        unreadable += 1
+        continue
+    if content_type.startswith("video/"):
+        lines.append(f"pp:{meta.parent}")
+        videos += 1
+
+OUT.parent.mkdir(parents=True, exist_ok=True)
+tmp = OUT.with_suffix(".tmp")
+tmp.write_text("".join(f"{line}\n" for line in lines))
+os.replace(tmp, OUT)
+print(f"karakeep-video-excludes: {videos} video assets excluded, {unreadable} unreadable metadata.json kept")

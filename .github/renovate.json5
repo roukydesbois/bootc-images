@@ -98,6 +98,22 @@
       "automerge": false
     },
     {
+      // One PR for the NetBird server components: management, signal, relay
+      // and reverse-proxy share a version and must move together. The
+      // dashboard has its own versioning (v2.x) and keeps separate PRs.
+      // After the patch/minor rule above so this wait wins: netbirdio pushes
+      // the four images one by one, and "strict" holds the PR back until
+      // each is a day old, instead of opening it with only some of them.
+      "groupName": "NetBird server",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "docker.io/netbirdio/**",
+        "!docker.io/netbirdio/dashboard"
+      ],
+      "minimumReleaseAge": "1 day",
+      "internalChecksFilter": "strict"
+    },
+    {
       // Garage upgrades its metadata in place: once the NAS runs a new
       // version there's no going back (garage-version-guard then refuses the
       // older one after a rollback). Never merged without reading the notes.

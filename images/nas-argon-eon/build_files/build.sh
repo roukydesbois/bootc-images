@@ -96,7 +96,7 @@ systemctl enable greenboot-healthcheck.service greenboot-set-rollback-trigger.se
 systemctl enable remote-cryptsetup.target
 systemctl enable clevis-luks-askpass.path
 systemctl enable var-srv-hdd4tb.mount var-srv-ssd2tb.mount var-srv-ssd1tb.mount
-systemctl enable 'export-thomelab\x2ddynamic\x2d4tb\x2dhdd.mount' 'export-thomelab\x2ddynamic\x2d2tb\x2dssd.mount' 'export-thomelab\x2ddynamic\x2d1tb\x2dssd.mount'
+systemctl enable export.mount 'export-thomelab\x2ddynamic\x2d4tb\x2dhdd.mount' 'export-thomelab\x2ddynamic\x2d2tb\x2dssd.mount' 'export-thomelab\x2ddynamic\x2d1tb\x2dssd.mount'
 systemctl enable nfs-server.service
 # Starts only once /etc/nas-argon-eon/firewall-local.nft exists (README)
 systemctl enable nas-firewall.service

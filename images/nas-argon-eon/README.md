@@ -53,7 +53,9 @@ Each disk is mounted whole (top-level subvolume) under `/var/srv/<disk>`, and it
 
 ### NFS
 
-`nfs-server` only starts once the three exports are mounted. The exports file isn't part of the image since it holds the LAN range: create `/etc/exports.d/thomelab.exports` on the machine (see `/etc/exports.d/README`). NFS v3 and v4 are both enabled.
+`nfs-server` only starts once the three exports are mounted. The exports file isn't part of the image since it holds the LAN range: create `/etc/exports.d/thomelab.exports` on the machine (see `/etc/exports.d/README`). NFS v3 and v4.1/4.2 are enabled (4.0 is off).
+
+`/export` is a 1 MB tmpfs (`export.mount`) exported with `fsid=0`, the NFSv4 root, with the three subvolumes mounted on top. The root filesystem is composefs, which nfsd can't make file handles for, so a v4 root on it makes v4 mounts hang. As a result the paths depend on the version: NFSv4 clients mount `/thomelab-dynamic-*`, NFSv3 clients `/export/thomelab-dynamic-*`.
 
 ### Firewall
 

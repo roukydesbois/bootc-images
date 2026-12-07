@@ -1,0 +1,18 @@
+[Unit]
+Description=NFSv4 root for the exports (tmpfs, not the composefs root)
+# NFSv4 clients reach an export through the server's pseudo-root. With /export
+# on the composefs root (overlay), nfsd can't make file handles for it and v4
+# mounts hang. A tmpfs here, exported with fsid=0 (/etc/exports.d/README),
+# becomes the v4 root; the three btrfs subvolumes mount on top of it.
+DefaultDependencies=no
+Conflicts=umount.target
+Before=local-fs.target umount.target
+
+[Mount]
+What=tmpfs
+Where=/export
+Type=tmpfs
+Options=size=1M,mode=0755,nosuid,nodev,noexec
+
+[Install]
+WantedBy=local-fs.target

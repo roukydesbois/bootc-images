@@ -152,6 +152,14 @@ endpoints:
   - "[STATUS] < 400"
   alerts:
   - type: ntfy
+- name: mealie
+  group: Personal
+  url: "https://mealie.thomelab.net/api/app/about"
+  interval: 60s
+  conditions:
+  - "[STATUS] == 200"
+  alerts:
+  - type: ntfy
 - name: open-webui
   group: Personal
   url: "https://open-webui.thomelab.net/health"

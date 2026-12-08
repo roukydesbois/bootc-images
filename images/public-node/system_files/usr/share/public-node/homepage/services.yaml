@@ -39,6 +39,11 @@
         description: Read-it-later / bookmarks
         icon: karakeep.png
         siteMonitor: https://karakeep.thomelab.net
+    - Mealie:
+        href: https://mealie.thomelab.net
+        description: Recipes and meal planning
+        icon: mealie.png
+        siteMonitor: https://mealie.thomelab.net
     - Open WebUI:
         href: https://open-webui.thomelab.net
         description: AI chat (free models for everyone)

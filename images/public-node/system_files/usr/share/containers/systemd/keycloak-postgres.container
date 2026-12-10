@@ -11,7 +11,7 @@ ConditionPathExists=/etc/public-node/secrets/keycloak/db-password
 [Container]
 # Same major version as the public cluster's CNPG (18.3); the data moves with
 # pg_dump/pg_restore, not as files
-Image=docker.io/library/postgres:18.7@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
+Image=docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 ContainerName=keycloak-postgres
 Network=keycloak.network
 Environment=POSTGRES_USER=keycloak

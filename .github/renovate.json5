@@ -98,6 +98,17 @@
       "automerge": false
     },
     {
+      // Postgres is only Keycloak's database here, and Keycloak 26.8
+      // supports Postgres 14–18 (https://www.keycloak.org/server/db).
+      // Hold it below 19 (#191): 18.x digests and minors still come. Lift
+      // this once Keycloak lists 19; the upgrade then needs pg_upgrade or
+      // a dump/restore of /var/lib/keycloak/postgres, not just the tag.
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["docker.io/library/postgres"],
+      "matchFileNames": ["images/public-node/**"],
+      "allowedVersions": "<19"
+    },
+    {
       // One PR for the NetBird server components: management, signal, relay
       // and reverse-proxy share a version and must move together. The
       // dashboard has its own versioning (v2.x) and keeps separate PRs.

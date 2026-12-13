@@ -11,7 +11,7 @@ Requires=public-node-netbird-config.service
 ConditionPathExists=/etc/public-node/secrets/netbird/datastore-encryption-key
 
 [Container]
-Image=docker.io/netbirdio/relay:0.85.0@sha256:40867fba22fea158404f8382d06537df7de91dfa606c846fe82f7bc433aab23b
+Image=docker.io/netbirdio/relay:0.85.1@sha256:207ede275446a131c8fc3ee82028ca3c868a35658f4f9d70d45a576a9e5a99a8
 ContainerName=netbird-relay
 Network=netbird.network
 PublishPort=127.0.0.1:8083:33080

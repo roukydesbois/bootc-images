@@ -115,6 +115,7 @@ Daily at 03:30 (`nas-backup.timer`; after a missed run, at the next boot once ch
 
 - Each source's btrfs subvolume is snapshotted first, so the backup is consistent while the apps keep writing.
 - `compact` runs after `prune`, so pruned archives actually free space.
+- A dropped connection (borg exit 87) is retried 3 times, 1 minute apart. Each job commits a checkpoint every 2 minutes, so a retry only uploads what the last checkpoint didn't save.
 - The repository is checked every 2 weeks, archive data every 3 months (it reads the data back from BorgBase).
 - A failed run sends a ntfy notification.
 - The `garage` job was called `composePlugin` (OMV's compose plugin) until November 2026. Its old `composePlugin-*` archives aren't pruned anymore; delete them once the `garage` archives have some history:

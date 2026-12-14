@@ -9,9 +9,9 @@
 #   gnome -> :gnome   GNOME on silverblue-main
 #   kde   -> :kde     Plasma on kinoite-main
 ARG DESKTOP=niri
-ARG BASE_IMAGE=ghcr.io/ublue-os/base-main:45@sha256:91aa35ae2d5628ff080387bb345cdd047fa3a69c0564d5a5ca72ce6d8c050788
-ARG BASE_IMAGE_GNOME=ghcr.io/ublue-os/silverblue-main:45@sha256:0a6cb83524582378af103936ae55f99c637198ff172dbf910921d99f044a8c3a
-ARG BASE_IMAGE_KDE=ghcr.io/ublue-os/kinoite-main:45@sha256:1f1a8f28d054c80fb7c1ed974585f790db7c061dcf18d9d8f6937213590e8cff
+ARG BASE_IMAGE=ghcr.io/ublue-os/base-main:45@sha256:e7b80277353fe74b101d8adc8d6ef273494081f544f60c4828b71829f3448d7e
+ARG BASE_IMAGE_GNOME=ghcr.io/ublue-os/silverblue-main:45@sha256:68f3fd744adebbb3e8daeb3b42cffbd6eecc679ae6ef6d57afc50994a5bfd064
+ARG BASE_IMAGE_KDE=ghcr.io/ublue-os/kinoite-main:45@sha256:7ce7b75a8c0789630af5477acdb102a224c2b6a15a1cf61a054d17779426953c
 
 # Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx

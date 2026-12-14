@@ -10,6 +10,11 @@ encryption_passcommand: cat /etc/nas-argon-eon/borg-passphrase
 ssh_command: ssh -i /etc/nas-argon-eon/borgbase-ssh-key -o StrictHostKeyChecking=accept-new
 retries: 3
 retry_wait: 60
+# Commit a checkpoint every 2 minutes: when the connection to BorgBase is
+# reset mid-upload (exit 87, "Connection reset by peer", 2026-12-11 to 14),
+# the retry reuses the chunks already sent instead of uploading them all again.
+# Prune drops a checkpoint once a complete archive follows it
+checkpoint_interval: 120
 borg_exit_codes:
   - code: 107
     treat_as: error

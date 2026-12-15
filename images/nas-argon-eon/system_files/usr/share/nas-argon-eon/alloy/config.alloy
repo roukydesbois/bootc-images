@@ -1,0 +1,61 @@
+// Alloy on the NAS (alloy.container): reads the systemd journal and pushes
+// it to thomelab's log receiver (Alloy's loki.source.api, Service
+// monitoring/alloy-push), which forwards it to Loki after masking secrets
+// (thomelab-infra#765). Reachable over the NetBird mesh only, tcp/3500
+// (thomelab-ops policy "evora - logs"). Query in Grafana:
+//   {cluster="evora", unit="nas-backup.service"}
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  // Lines without a unit (kernel, some user sessions)
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    target_label  = "syslog_identifier"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+  // podman's journald log driver: the quadlet's container
+  rule {
+    source_labels = ["__journal_container_name"]
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__journal__transport"]
+    target_label  = "transport"
+  }
+}
+
+// Same labels as the Prometheus agent's external labels, so logs and
+// metrics of this host line up in Grafana. On first start (or after the
+// read position is lost) it sends the last 12 hours.
+loki.source.journal "host" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {
+    cluster = "evora",
+    node    = "evora",
+    role    = "nas",
+    job     = "systemd-journal",
+  }
+  forward_to = [loki.write.thomelab.receiver]
+}
+
+// Retries with backoff while thomelab is unreachable; past that, the lines
+// are dropped here but stay in the local journal.
+loki.write "thomelab" {
+  endpoint {
+    url = "http://alloy-push.monitoring.svc.cluster.local:3500/loki/api/v1/push"
+  }
+}

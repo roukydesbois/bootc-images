@@ -1,0 +1,46 @@
+# Alloy: ships this host's systemd journal to thomelab's Loki over the NetBird
+# mesh (thomelab-infra#765, #205), the log counterpart of prometheus-agent.
+# Config: /usr/share/public-node/alloy/config.alloy. The read position (a
+# journal cursor) lives in /var/lib/alloy, so a restart or a reboot resumes
+# where it stopped.
+[Unit]
+Description=Alloy (pushes the journal to thomelab's Loki)
+OnFailure=bootc-images-notify-failure@%n.service
+# The log receiver is only reachable over the mesh
+Wants=netbird.service
+After=netbird.service
+
+[Container]
+Image=docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+ContainerName=alloy
+Network=host
+# Reads the journal files directly (root-owned, 0640): root in the container,
+# no capabilities. SELinux would deny a container reading the host's
+# /var/log/journal, like node-exporter reading /proc.
+SecurityLabelDisable=true
+Volume=/usr/share/public-node/alloy/config.alloy:/etc/alloy/config.alloy:ro
+Volume=/var/log/journal:/var/log/journal:ro
+Volume=/etc/machine-id:/etc/machine-id:ro
+Volume=/var/lib/alloy:/var/lib/alloy/data
+# UI and metrics (scraped by prometheus-agent) on localhost only
+Exec=run /etc/alloy/config.alloy --storage.path=/var/lib/alloy/data --server.http.listen-addr=127.0.0.1:12345 --disable-reporting
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+# Typically well under 100 MB; a cap so a runaway backlog can't starve the host
+PodmanArgs=--memory=384m
+
+[Service]
+# podman copies /etc/resolv.conf when the container starts. At boot NetBird
+# only takes over DNS once its client is up, a few minutes later: wait until
+# the receiver resolves (at most 10 minutes, then start anyway), as
+# prometheus-agent does.
+ExecStartPre=/bin/sh -c 'for i in $$(seq 1 120); do getent hosts alloy-push.monitoring.svc.cluster.local >/dev/null && exit 0; sleep 5; done; exit 0'
+TimeoutStartSec=15min
+# A stop sends SIGTERM and Alloy exits 128+15: not a failure
+SuccessExitStatus=143
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

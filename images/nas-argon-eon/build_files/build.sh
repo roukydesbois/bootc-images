@@ -132,11 +132,12 @@ systemctl enable nas-firewall.service
 # has no replica
 systemctl mask bootc-fetch-apply-updates.timer
 
-# Metrics pushed to thomelab (node-exporter + prometheus-agent quadlets, enabled
+# Metrics and logs pushed to thomelab (node-exporter + prometheus-agent +
+# alloy quadlets, enabled
 # by their [Install] section). Their images are logically bound: `bootc upgrade`
 # pulls them before restarting, so a (soft) reboot never waits on a registry.
 mkdir -p /usr/lib/bootc/bound-images.d
-for quadlet in node-exporter.container prometheus-agent.container garage.container; do
+for quadlet in node-exporter.container prometheus-agent.container alloy.container garage.container; do
 	ln -sf "/usr/share/containers/systemd/$quadlet" "/usr/lib/bootc/bound-images.d/$quadlet"
 done
 

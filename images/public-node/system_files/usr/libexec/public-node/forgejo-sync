@@ -1,0 +1,205 @@
+#!/bin/bash
+# Keeps Forgejo (forgejo.container) a mirror of the Framagit repos, and a
+# weekly JSON copy of their issues and MRs (thomelab-ops#308, #211).
+#   forgejo-sync sync    (public-node-forgejo-sync.timer, every 6 hours)
+#     1. the "keycloak" login source (Keycloak OIDC, admins only)
+#     2. a mirror-bot admin user and its API token (kept on this host)
+#     3. the "framagit" and "github" organizations
+#     4. a pull mirror for every Framagit project the token owns, found
+#        through the API (no repo names in this public image), plus
+#        GITHUB_REPOS. Forgejo itself refreshes them (mirror interval).
+#   forgejo-sync export  (public-node-forgejo-export.timer, weekly)
+#     issues and MRs of every Framagit project, with their notes and
+#     discussions, as JSON in $EXPORT (in the hourly backup).
+# The Framagit token is read-only (read_api, read_repository): nothing here
+# can change Framagit. Secrets never go on a command line (/proc/*/cmdline
+# is world-readable): curl reads headers and bodies from files or stdin.
+# Paths can be overridden for tests: SECRETS, STATE, EXPORT.
+set -euo pipefail
+mode=${1:-sync}
+secrets=${SECRETS:-/etc/public-node/secrets/forgejo}
+state=${STATE:-/var/lib/public-node/forgejo}
+export_dir=${EXPORT:-/var/lib/forgejo-export}
+forgejo=http://127.0.0.1:3000
+framagit=https://framagit.org/api/v4
+# Public GitHub repos mirrored without credentials
+GITHUB_REPOS=(roukydesbois/bootc-images)
+realm=https://sso.thomelab.net/realms/self-hosted-apps
+
+umask 077
+mkdir -p "$state"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ ! -s "$secrets/framagit-token" ]; then
+    echo "missing or empty: $secrets/framagit-token" >&2
+    exit 1
+fi
+pat=$(tr -d '\n\r' <"$secrets/framagit-token")
+printf 'PRIVATE-TOKEN: %s\n' "$pat" >"$tmp/framagit-header"
+
+# GET on Framagit's API, every page of a list, one JSON object per line.
+# Fails (instead of returning a short list) when a request fails. $1: path,
+# with or without a query string.
+framagit_list() {
+    local page=1 out sep='?'
+    [[ "$1" == *\?* ]] && sep='&'
+    while :; do
+        out=$(curl -sf --retry 3 -H @"$tmp/framagit-header" "$framagit/$1${sep}per_page=100&page=$page") || return 1
+        [ "$(jq length <<<"$out")" -gt 0 ] || break
+        jq -c '.[]' <<<"$out"
+        page=$((page + 1))
+        sleep 0.2
+    done
+}
+
+# The Framagit projects this token owns: "path<TAB>clone URL<TAB>description"
+framagit_projects() {
+    framagit_list "projects?owned=true&simple=true&order_by=path&sort=asc" |
+        jq -r '[.path, .http_url_to_repo, (.description // "" | gsub("[\t\n]"; " "))] | @tsv'
+}
+# Listed first, so a failed listing stops here instead of looking empty
+projects=$(framagit_projects)
+[ -n "$projects" ] || { echo "the Framagit token sees no project" >&2; exit 1; }
+
+# $1 with its notes/discussions (read from stdin) under key $2. The item goes
+# through a file: a big MR description could exceed the 128 KB limit of a
+# single command-line argument.
+with_children() {
+    printf '%s' "$1" >"$tmp/item.json"
+    jq -s --slurpfile item "$tmp/item.json" --arg key "$2" '$item[0] + {($key): .}'
+}
+
+# --- export ---------------------------------------------------------------
+if [ "$mode" = export ]; then
+    new="$export_dir.new"
+    rm -rf "$new"
+    mkdir -p "$new"
+    failed=0
+    while IFS=$'\t' read -r path _ _; do
+        enc=$(jq -rn --arg p "roukydesbois/$path" '$p | @uri')
+        mkdir -p "$new/$path"
+        # Each issue with its notes, each MR with its discussions. Every step
+        # is chained, so one failed request fails this project.
+        if ! { framagit_list "projects/$enc/issues?scope=all&state=all&order_by=created_at&sort=asc" |
+            while read -r issue; do
+                iid=$(jq -r .iid <<<"$issue")
+                framagit_list "projects/$enc/issues/$iid/notes?sort=asc" | with_children "$issue" notes || exit 1
+            done | jq -s . >"$new/$path/issues.json" &&
+            framagit_list "projects/$enc/merge_requests?scope=all&state=all&order_by=created_at&sort=asc" |
+            while read -r mr; do
+                iid=$(jq -r .iid <<<"$mr")
+                framagit_list "projects/$enc/merge_requests/$iid/discussions" | with_children "$mr" discussions || exit 1
+            done | jq -s . >"$new/$path/merge_requests.json"; }; then
+            # Keep last week's complete copy of this project, not a partial one
+            echo "export failed: $path (previous export kept)" >&2
+            rm -rf "${new:?}/$path"
+            if [ -d "$export_dir/$path" ]; then cp -a "$export_dir/$path" "$new/$path"; fi
+            failed=1
+        else
+            echo "exported $path: $(jq length "$new/$path/issues.json") issues, $(jq length "$new/$path/merge_requests.json") MRs"
+        fi
+    done <<<"$projects"
+    # Swap in one go, so the hourly backup never reads a half-written export
+    date -u +%FT%TZ >"$new/exported-at"
+    rm -rf "$export_dir.old"
+    [ -d "$export_dir" ] && mv "$export_dir" "$export_dir.old"
+    mv "$new" "$export_dir"
+    rm -rf "$export_dir.old"
+    exit "$failed"
+fi
+
+[ "$mode" = sync ] || { echo "usage: forgejo-sync sync|export" >&2; exit 2; }
+
+# --- sync -----------------------------------------------------------------
+cli() { podman exec forgejo forgejo "$@"; }
+
+for _ in $(seq 60); do
+    curl -sf "$forgejo/api/healthz" >/dev/null && break
+    sleep 5
+done
+curl -sf "$forgejo/api/healthz" >/dev/null || { echo "Forgejo isn't up" >&2; exit 1; }
+
+# 1. Login source. Only (re)written when the client secret changed: the
+# Forgejo CLI takes it as a flag, so keep that rare.
+oidc_secret=$(tr -d '\n\r' <"$secrets/oidc-client-secret")
+oidc_hash=$(printf '%s' "$oidc_secret" | sha256sum | cut -d' ' -f1)
+source_id=$(cli admin auth list | awk '$2 == "keycloak" {print $1}')
+if [ -z "$source_id" ] || [ "$(cat "$state/oidc.sha256" 2>/dev/null)" != "$oidc_hash" ]; then
+    args=(--name keycloak --provider openidConnect --key forgejo --secret "$oidc_secret"
+        --auto-discover-url "$realm/.well-known/openid-configuration"
+        --scopes openid --scopes profile --scopes email --scopes groups
+        --group-claim-name groups --admin-group admins
+        --required-claim-name groups --required-claim-value admins)
+    if [ -z "$source_id" ]; then
+        cli admin auth add-oauth "${args[@]}"
+    else
+        cli admin auth update-oauth --id "$source_id" "${args[@]}"
+    fi
+    echo "$oidc_hash" >"$state/oidc.sha256"
+    echo "login source keycloak written"
+fi
+
+# 2. mirror-bot (admin, random password nobody knows: internal sign-in is off)
+if ! cli admin user list --admin | awk '{print $2}' | grep -qx mirror-bot; then
+    cli admin user create --username mirror-bot --email mirror-bot@git.thomelab.net \
+        --admin --random-password --must-change-password=false >/dev/null
+    echo "user mirror-bot created"
+fi
+token_ok() {
+    [ -s "$state/token" ] &&
+        printf 'Authorization: token %s\n' "$(cat "$state/token")" >"$tmp/forgejo-header" &&
+        curl -sf -H @"$tmp/forgejo-header" "$forgejo/api/v1/user" >/dev/null
+}
+if ! token_ok; then
+    cli admin user generate-access-token --username mirror-bot --token-name "sync-$(date +%s)" \
+        --scopes write:organization,write:repository,read:user --raw >"$state/token"
+    token_ok || { echo "new mirror-bot token doesn't work" >&2; exit 1; }
+    echo "mirror-bot token renewed"
+fi
+api() {  # method path [JSON body on stdin]
+    curl -sf -X "$1" -H @"$tmp/forgejo-header" -H 'Content-Type: application/json' \
+        ${3:+--data @-} "$forgejo/api/v1/$2"
+}
+exists() { curl -s -o /dev/null -w '%{http_code}' -H @"$tmp/forgejo-header" "$forgejo/api/v1/$1" | grep -qx 200; }
+
+# 3. Organizations
+for org in framagit github; do
+    if ! exists "orgs/$org"; then
+        jq -n --arg o "$org" '{username: $o, visibility: "private", full_name: "Mirrors from \($o)"}' |
+            api POST orgs body >/dev/null
+        echo "organization $org created"
+    fi
+done
+
+# 4. Mirrors. When the Framagit token changes (rotation), the mirrors still
+# hold the old one: they're recreated (a mirror is only a copy, and this
+# keeps the new token off any command line).
+pat_hash=$(printf '%s' "$pat" | sha256sum | cut -d' ' -f1)
+rotated=false
+if [ -s "$state/framagit-token.sha256" ] && [ "$(cat "$state/framagit-token.sha256")" != "$pat_hash" ]; then
+    rotated=true
+fi
+failed=0
+mirror() {  # owner name clone_url description [use the Framagit token]
+    if exists "repos/$1/$2"; then
+        [ "${5:-}" = token ] && [ "$rotated" = true ] || return 0
+        api DELETE "repos/$1/$2" >/dev/null
+    fi
+    # The token goes through jq's environment (root-only), not its arguments
+    MIRROR_PAT=$([ "${5:-}" = token ] && printf '%s' "$pat" || true) \
+    jq -n --arg owner "$1" --arg name "$2" --arg url "$3" --arg desc "$4" \
+        '{clone_addr: $url, repo_owner: $owner, repo_name: $name, description: $desc,
+          mirror: true, mirror_interval: "3h", private: true, service: "git"}
+         + (if env.MIRROR_PAT != "" then {auth_username: "oauth2", auth_password: env.MIRROR_PAT} else {} end)' |
+        api POST repos/migrate body >/dev/null || { echo "mirror failed: $1/$2" >&2; failed=1; return 0; }
+    echo "mirror $1/$2 created"
+}
+while IFS=$'\t' read -r path url desc; do
+    mirror framagit "$path" "$url" "$desc" token
+done <<<"$projects"
+echo "$pat_hash" >"$state/framagit-token.sha256"
+for repo in "${GITHUB_REPOS[@]}"; do
+    mirror github "${repo#*/}" "https://github.com/$repo.git" ""
+done
+exit "$failed"

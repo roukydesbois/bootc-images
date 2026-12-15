@@ -1,0 +1,16 @@
+[Unit]
+# ntfy alert with the end of the journal when it fails (common/)
+OnFailure=bootc-images-notify-failure@%n.service
+Description=Forgejo: login source, mirror-bot, and a pull mirror per Framagit project
+Documentation=file:///usr/libexec/public-node/forgejo-sync
+# Nothing to do before the Framagit token is placed (README, "Secrets")
+ConditionPathExists=/etc/public-node/secrets/forgejo/framagit-token
+# and Forgejo itself, which waits for its OIDC client secret
+ConditionPathExists=/etc/public-node/secrets/forgejo/oidc-client-secret
+Requires=forgejo.service
+After=forgejo.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/public-node/forgejo-sync sync

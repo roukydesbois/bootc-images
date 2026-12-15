@@ -1,0 +1,10 @@
+[Unit]
+Description=Forgejo mirror sync (new Framagit projects, login source), every 6 hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,20 @@
+#!/bin/bash
+# Renders Forgejo's env file into /run from this host's secret key, which it
+# generates on the first run: Forgejo's built-in default SECRET_KEY is a
+# well-known string, and the key must never change afterwards (it encrypts
+# the OAuth2 secrets and the mirrors' credentials in the database). The
+# secrets dir is in the backup. Run by public-node-forgejo-config.service.
+# Paths can be overridden for tests: SECRETS, OUT.
+set -euo pipefail
+secrets=${SECRETS:-/etc/public-node/secrets/forgejo}
+out=${OUT:-/run/public-node/forgejo}
+
+umask 077
+if [ ! -s "$secrets/secret-key" ]; then
+    head -c 48 /dev/urandom | base64 -w0 | tr '+/' '-_' >"$secrets/secret-key"
+    echo "generated $secrets/secret-key"
+fi
+key=$(tr -d '\n\r' <"$secrets/secret-key")
+
+mkdir -p "$out"
+printf 'GITEA__security__SECRET_KEY=%s\n' "$key" >"$out/forgejo.env"

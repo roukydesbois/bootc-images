@@ -1,0 +1,76 @@
+# Forgejo on git.thomelab.net: a read-only mirror of the Framagit repos (and
+# this one from GitHub), readable and clonable while Framagit is down
+# (thomelab-ops#308, #211). The mirrors and the issue/MR export are kept by
+# public-node-forgejo-sync (forgejo-sync script).
+#
+# Host network, like Cockpit: the NetBird reverse proxy reaches this peer on
+# wt0, port 3000. A port published by podman would bypass the host firewall
+# (DNAT before the input chain); on the host network, firewall.nft's input
+# chain applies: only wt0/tailscale0 (and lo) reach 3000.
+[Unit]
+Description=Forgejo (git.thomelab.net, read-only mirror)
+# ntfy alert with the end of the journal when it fails (common/)
+OnFailure=bootc-images-notify-failure@%n.service
+# SECRET_KEY, rendered by public-node-forgejo-config from this host's secret
+Requires=public-node-forgejo-config.service
+After=public-node-forgejo-config.service
+# Only once its secrets are in place (README, "Secrets")
+ConditionPathExists=/etc/public-node/secrets/forgejo/oidc-client-secret
+
+[Container]
+Image=codeberg.org/forgejo/forgejo:17.0.3-rootless@sha256:e35dcbe7539384afe5e90c42bb2a59c03763cfd971c0e4c46691638fc9415bcd
+ContainerName=forgejo
+Network=host
+# The rootless image runs as UID 1000 (git); everything, app.ini included
+# (custom/conf), lives under /var/lib/gitea. Owned by 1000 (tmpfiles.d).
+Volume=/var/lib/forgejo:/var/lib/gitea:Z
+# GITEA__security__SECRET_KEY
+EnvironmentFile=/run/public-node/forgejo/forgejo.env
+# The image applies GITEA__<section>__<KEY> to app.ini at every start
+# (environment-to-ini), so this file stays the source of truth. Forgejo
+# generates INTERNAL_TOKEN and the JWT secrets into app.ini itself.
+Environment=GITEA__server__ROOT_URL=https://git.thomelab.net/
+Environment=GITEA__server__DOMAIN=git.thomelab.net
+Environment=GITEA__server__HTTP_PORT=3000
+Environment=GITEA__server__DISABLE_SSH=true
+Environment=GITEA__server__START_SSH_SERVER=false
+Environment=GITEA__server__LFS_START_SERVER=false
+Environment=GITEA__server__OFFLINE_MODE=true
+Environment=GITEA__security__INSTALL_LOCK=true
+# Keycloak login only (auth source "keycloak", set up by forgejo-sync), no
+# local passwords, accounts created at first login. Only the admins group
+# gets in (required claim) and becomes Forgejo admin.
+Environment=GITEA__service__ENABLE_INTERNAL_SIGNIN=false
+Environment=GITEA__service__DISABLE_REGISTRATION=false
+Environment=GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION=true
+Environment=GITEA__service__SHOW_REGISTRATION_BUTTON=false
+Environment=GITEA__service__REQUIRE_SIGNIN_VIEW=true
+Environment=GITEA__service__DEFAULT_KEEP_EMAIL_PRIVATE=true
+Environment=GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION=true
+Environment=GITEA__oauth2_client__USERNAME=nickname
+Environment=GITEA__oauth2_client__ACCOUNT_LINKING=auto
+Environment=GITEA__session__COOKIE_SECURE=true
+# Pull mirrors: refreshed every 3 hours; only from these two forges
+Environment=GITEA__mirror__DEFAULT_INTERVAL=3h
+Environment=GITEA__migrations__ALLOWED_DOMAINS=framagit.org,github.com
+Environment=GITEA__repository__DEFAULT_PRIVATE=private
+# A mirror, nothing else
+Environment=GITEA__actions__ENABLED=false
+Environment=GITEA__packages__ENABLED=false
+Environment=GITEA__mailer__ENABLED=false
+PodmanArgs=--memory=1g
+DropCapability=ALL
+NoNewPrivileges=true
+HealthCmd=curl -sf http://127.0.0.1:3000/api/healthz
+HealthInterval=30s
+HealthRetries=3
+HealthOnFailure=kill
+
+[Service]
+# A stop sends SIGTERM; apps that exit with 128+15 then counted as failed
+# and triggered OnFailure alerts. 137 (SIGKILL, OOM) still counts.
+SuccessExitStatus=143
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

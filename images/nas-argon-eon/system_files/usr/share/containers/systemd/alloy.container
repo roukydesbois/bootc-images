@@ -21,7 +21,10 @@ SecurityLabelDisable=true
 Volume=/usr/share/nas-argon-eon/alloy/config.alloy:/etc/alloy/config.alloy:ro
 Volume=/var/log/journal:/var/log/journal:ro
 Volume=/etc/machine-id:/etc/machine-id:ro
-Volume=/var/lib/alloy:/var/lib/alloy/data
+# The whole of the image's /var/lib/alloy, not a subdirectory: that one
+# belongs to the image's alloy user, and root without capabilities (no
+# CAP_DAC_OVERRIDE) can't enter it (#208). Alloy creates data/ inside.
+Volume=/var/lib/alloy:/var/lib/alloy
 # UI and metrics (scraped by prometheus-agent) on localhost only
 Exec=run /etc/alloy/config.alloy --storage.path=/var/lib/alloy/data --server.http.listen-addr=127.0.0.1:12345 --disable-reporting
 ReadOnly=true

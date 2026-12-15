@@ -1,0 +1,14 @@
+[Unit]
+# ntfy alert with the end of the journal when it fails (common/)
+OnFailure=bootc-images-notify-failure@%n.service
+Description=Weekly JSON export of the Framagit issues and MRs (read-only)
+Documentation=file:///usr/libexec/public-node/forgejo-sync
+ConditionPathExists=/etc/public-node/secrets/forgejo/framagit-token
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/public-node/forgejo-sync export
+Nice=10
+IOSchedulingClass=idle

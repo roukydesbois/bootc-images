@@ -87,11 +87,13 @@ for quadlet in traefik.container netbird-management.container netbird-signal.con
     keycloak-postgres.container keycloak.container vaultwarden.container ntfy.container \
     gatus-public.container gatus-private.container homepage.container \
     homepage-oauth2-proxy.container node-exporter.container prometheus-agent.container \
-    alloy.container; do
+    alloy.container forgejo.container; do
     ln -sf "/usr/share/containers/systemd/$quadlet" "/usr/lib/bootc/bound-images.d/$quadlet"
 done
 systemctl enable public-node-backup.timer public-node-backup-prune.timer
 systemctl enable public-node-memory-check.timer
+# Forgejo mirror: setup + new mirrors every 6 hours, issue/MR export weekly
+systemctl enable public-node-forgejo-sync.timer public-node-forgejo-export.timer
 # Socket-activated: cockpit-ws only runs while someone uses it
 systemctl enable cockpit.socket
 # Nightly updates (timer drop-in in system_files)

@@ -77,3 +77,8 @@
         description: Container registry
         icon: harbor.png
         siteMonitor: https://harbor.thomelab.net
+    # NetBird-Only Access: no siteMonitor, homepage isn't a mesh peer
+    - Git mirror:
+        href: https://git.thomelab.net
+        description: Read-only copy of the Framagit repos (Forgejo)
+        icon: forgejo.png

@@ -1,0 +1,10 @@
+[Unit]
+# ntfy alert with the end of the journal when it fails (common/)
+OnFailure=bootc-images-notify-failure@%n.service
+Description=Render Forgejo's SECRET_KEY (generated once on this host)
+ConditionPathExists=/etc/public-node/secrets/forgejo/oidc-client-secret
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/public-node/forgejo-config

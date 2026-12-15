@@ -216,3 +216,14 @@ endpoints:
   - "[STATUS] == 200"
   alerts:
   - type: ntfy
+# Forgejo, the read-only mirror of the Framagit repos (#211). Local address:
+# git.thomelab.net is NetBird-Only Access. Gatus runs on the host network.
+- name: forgejo
+  group: public-node
+  url: "http://127.0.0.1:3000/api/healthz"
+  interval: 60s
+  conditions:
+  - "[STATUS] == 200"
+  - "[BODY].status == pass"
+  alerts:
+  - type: ntfy

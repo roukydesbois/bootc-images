@@ -66,6 +66,8 @@ podman run --rm "$image" python3 -c 'import ast,sys; ast.parse(open(sys.argv[1])
 podman run --rm "$image" rclone version >/dev/null
 podman run --rm -e BORGBASE_REPO=ssh://test@example.invalid/./repo "$image" \
     sh -c 'for f in /etc/borgmatic.d/*.yaml; do borgmatic config validate -c "$f" || exit 1; done'
+# borgmatic stops retrying once a job succeeds (2.2.1 didn't: build.sh)
+podman run --rm "$image" python3 -c 'import inspect, borgmatic.commands.borgmatic as m; assert "no need to retry" in inspect.getsource(m.run_repository)'
 # greenboot's checks parse, and its units are enabled (a renamed unit would
 # only show at boot)
 podman run --rm "$image" sh -c 'for f in /usr/lib/greenboot/check/*/*.sh; do bash -n "$f" || exit 1; test -x "$f" || { echo "not executable: $f" >&2; exit 1; }; done'

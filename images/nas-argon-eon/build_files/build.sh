@@ -61,6 +61,32 @@ rm -rf "$zellij_tmp"
 # copies the cluster's backup buckets out of Garage first (#159)
 dnf5 install -y borgmatic borgbackup rclone
 
+# borgmatic 2.2.1 re-runs every job `retries` more times even after it
+# succeeds (upstream #1399, fixed in 2.2.2; Fedora 45 still ships 2.2.1).
+# Each job ran 4 times a night, and the spare runs' dropped connections
+# failed jobs that had already backed up (garage, 2026-12-15). Apply
+# upstream's fix (a `break` after a successful attempt) until Fedora has
+# 2.2.2; the build fails if the code no longer looks as expected.
+if [[ $(rpm -q --qf '%{VERSION}' borgmatic) == 2.2.1 ]]; then
+	python3 - <<'PY'
+import pathlib, py_compile, borgmatic.commands.borgmatic as m
+path = pathlib.Path(m.__file__)
+src = path.read_text()
+old = """                    last_error = error
+
+            # If retries are exhausted"""
+new = """                    last_error = error
+                else:
+                    # Running actions was successful, so there's no need to retry.
+                    break
+
+            # If retries are exhausted"""
+assert src.count(old) == 1, "borgmatic retry loop changed, drop this patch"
+path.write_text(src.replace(old, new))
+py_compile.compile(str(path), doraise=True)
+PY
+fi
+
 # Cockpit web console: system, storage (LUKS/btrfs/disks), network, SELinux, the
 # Garage container, files, and bootc deployments (cockpit-ostree). No weak deps:
 # they'd pull cockpit-packagekit + PackageKit, which can't do anything on bootc.

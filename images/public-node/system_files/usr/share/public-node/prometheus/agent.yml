@@ -30,6 +30,14 @@ scrape_configs:
     relabel_configs:
       - target_label: instance
         replacement: "carcavelos (public-node)"
+  # Alloy (alloy.container), which ships the journal to thomelab's Loki:
+  # loki_write_* shows whether its pushes get through
+  - job_name: alloy
+    static_configs:
+      - targets: ["127.0.0.1:12345"]
+    relabel_configs:
+      - target_label: instance
+        replacement: "carcavelos (public-node)"
 
 remote_write:
   - url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write

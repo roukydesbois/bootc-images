@@ -13,7 +13,7 @@ After=network-online.target public-node-firewall.service
 [Container]
 # Also a bootc logically bound image (build.sh): `bootc upgrade` pulls it
 # before rebooting into the new image
-Image=docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
+Image=docker.io/library/traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
 ContainerName=traefik
 # Binds 80/443 on the host directly, so firewall.nft applies (published
 # ports would be DNAT'ed past it). Apps listen on 127.0.0.1.

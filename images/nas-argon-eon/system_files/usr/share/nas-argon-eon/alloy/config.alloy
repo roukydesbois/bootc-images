@@ -35,6 +35,15 @@ loki.relabel "journal" {
     source_labels = ["__journal__transport"]
     target_label  = "transport"
   }
+  // podman healthchecks run as transient units named after the container
+  // (<64 hex>-<hex>.service): one name for all, not a new label value per
+  // container (#214)
+  rule {
+    source_labels = ["unit"]
+    regex         = "[0-9a-f]{64}-[0-9a-f]+\\.service"
+    target_label  = "unit"
+    replacement   = "podman-healthcheck.service"
+  }
 }
 
 // Same labels as the Prometheus agent's external labels, so logs and

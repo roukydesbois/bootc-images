@@ -39,8 +39,11 @@ auth-access:
   - "nas:ops:wo"
   # carcavelos (public node replacement): failed units, backups, updates, memory
   - "carcavelos:ops:wo"
-  # Prometheus alerts from thomelab (kube-prometheus-stack)
+  # Prometheus alerts from thomelab (kube-prometheus-stack). App-level ones
+  # (an app stack's blackbox probes) go to that app's apps-* topic, chosen
+  # by a label in thomelab's Alertmanager route (#219).
   - "alertmanager:ops:wo"
+  - "alertmanager:apps-*:wo"
   # Daily MR digests
   - "argo-workflows:digest:wo"
   # CVE triage verdicts and its daily summary (thomelab-infra#697)

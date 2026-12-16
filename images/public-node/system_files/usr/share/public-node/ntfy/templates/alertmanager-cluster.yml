@@ -3,7 +3,8 @@
 # thomelab/kube-prometheus-stack-patch.yaml).
 # Replaces ntfy's built-in "alertmanager" template: no empty Instance/Severity
 # lines, the cluster in the title, one line per alert, and the priority set
-# from severity (critical 5, warning 4, resolved 3).
+# from severity (critical 5, warning 4, info 3, resolved 3). info only reaches
+# ntfy through explicit routes (app probes, #219): the catch-all drops it.
 # Alertmanager groups by alertname + namespace, so alertname is always common.
 title: |
   {{- if eq .status "resolved" }}✅{{ else if eq (get .commonLabels "severity") "critical" }}🚨{{ else }}⚠️{{ end }} {{ get .groupLabels "alertname" }}
@@ -15,4 +16,4 @@ message: |
   {{- end }}
   {{- with get .commonAnnotations "runbook_url" }}{{ "\n\n" }}Runbook: {{ . }}{{ end }}
 priority: |
-  {{- if eq .status "resolved" }}3{{ else if eq (get .commonLabels "severity") "critical" }}5{{ else }}4{{ end }}
+  {{- if eq .status "resolved" }}3{{ else if eq (get .commonLabels "severity") "critical" }}5{{ else if eq (get .commonLabels "severity") "info" }}3{{ else }}4{{ end }}

@@ -35,6 +35,15 @@ loki.relabel "journal" {
     source_labels = ["__journal__transport"]
     target_label  = "transport"
   }
+  // podman healthchecks run as transient units named after the container
+  // (<64 hex>-<hex>.service): one name for all, not a new label value per
+  // container (#214)
+  rule {
+    source_labels = ["unit"]
+    regex         = "[0-9a-f]{64}-[0-9a-f]+\\.service"
+    target_label  = "unit"
+    replacement   = "podman-healthcheck.service"
+  }
 }
 
 // Same labels as the Prometheus agent's external labels, so logs and
@@ -48,6 +57,19 @@ loki.source.journal "host" {
     node    = "carcavelos",
     role    = "public-node",
     job     = "systemd-journal",
+  }
+  forward_to = [loki.process.journal.receiver]
+}
+
+// Traefik's access log is mostly NetBird clients polling
+// netbird.thomelab.net (~150k lines an hour): drop those requests when they
+// succeeded (2xx/3xx), keep every other access line and Traefik's own
+// messages (#214). JSON keys are matched with . for the quotes.
+loki.process "journal" {
+  stage.match {
+    selector            = "{unit=\"traefik.service\"} |~ \"RequestHost.{3}netbird[.]thomelab[.]net\" |~ \"DownstreamStatus.{2}[23][0-9]{2}\""
+    action              = "drop"
+    drop_counter_reason = "netbird_polling"
   }
   forward_to = [loki.write.thomelab.receiver]
 }

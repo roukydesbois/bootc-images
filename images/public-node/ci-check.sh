@@ -159,8 +159,8 @@ podman run --rm "$image" sh -c '
 # local API (crowdsec.container's image), in one pod. In a pod they share a
 # network namespace, so the test copy moves Traefik's localhost dashboard off
 # 8080 and points the plugin at the API's own 8080 (published as
-# 127.0.0.1:8180 on the host), and drops the ACME resolver (no Let's Encrypt
-# calls from CI). Checks: 1. crowdsec down, requests still go through
+# 127.0.0.1:8180 on the host), and swaps the ACME resolver for the default
+# TLS options (no Let's Encrypt calls from CI). Checks: 1. crowdsec down, requests still go through
 # (fail-open); 2. a banned IP gets 403 on an app route, with the key from the
 # environment; 3. never on netbird.thomelab.net. No backend runs, so "going
 # through" is a 502; a broken plugin or middleware shows as 404 or 500.
@@ -168,7 +168,7 @@ cs_dir=$(mktemp -d)
 cs_cid=$(podman create "$image")
 podman cp "$cs_cid:/usr/share/public-node/traefik" "$cs_dir/traefik"
 podman rm -f "$cs_cid" >/dev/null
-sed -i -e 's/127\.0\.0\.1:8080/127.0.0.1:9080/' -e '/certResolver: letsencrypt/d' "$cs_dir/traefik/traefik.yml"
+sed -i -e 's/127\.0\.0\.1:8080/127.0.0.1:9080/' -e 's/certResolver: letsencrypt/options: default/' "$cs_dir/traefik/traefik.yml"
 sed -i 's/127\.0\.0\.1:8180/127.0.0.1:8080/' "$cs_dir/traefik/dynamic/00-common.yml"
 traefik_image=$(podman run --rm "$image" sed -n 's/^Image=//p' /usr/share/containers/systemd/traefik.container)
 crowdsec_image=$(podman run --rm "$image" sed -n 's/^Image=//p' /usr/share/containers/systemd/crowdsec.container)

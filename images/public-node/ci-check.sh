@@ -187,7 +187,11 @@ cs_status() {
         sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -n 1"
 }
 cs_fail() { echo "crowdsec check: $1" >&2; podman logs cs-traefik >&2 || true; exit 1; }
-for _ in $(seq 1 30); do [ -n "$(cs_status sso.thomelab.net)" ] && break; sleep 2; done
+for _ in $(seq 1 30); do
+    [ "$(podman inspect -f '{{.State.Running}}' cs-traefik)" = true ] || cs_fail "Traefik exited"
+    [ -n "$(cs_status sso.thomelab.net)" ] && break
+    sleep 2
+done
 s=$(cs_status sso.thomelab.net)
 [ "$s" = 502 ] || cs_fail "with crowdsec down, sso answered '$s', expected 502 (fail-open)"
 if podman logs cs-traefik 2>&1 | grep -iE 'plugin' | grep -qiE 'error|unable|fail'; then

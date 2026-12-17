@@ -7,8 +7,11 @@ http:
       rule: Host(`ntfy.thomelab.net`)
       entryPoints: [websecure]
       service: ntfy
-      # It sent no security headers at all (#169)
-      middlewares: [crowdsec, secure-headers]
+      # It sent no security headers at all (#169). No CrowdSec bouncer
+      # (#232): a ban on the address thomelab's traffic leaves from would
+      # also stop its alerts, exactly when something is wrong. ntfy is
+      # token-protected.
+      middlewares: [secure-headers]
   services:
     ntfy:
       loadBalancer:

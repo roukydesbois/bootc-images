@@ -162,7 +162,7 @@ podman run --rm "$image" sh -c '
 # 127.0.0.1:8180 on the host), and swaps the ACME resolver for the default
 # TLS options (no Let's Encrypt calls from CI). Checks: 1. crowdsec down, requests still go through
 # (fail-open); 2. a banned IP gets 403 on an app route, with the key from the
-# environment; 3. never on netbird.thomelab.net. No backend runs, so "going
+# environment; 3. never on netbird.thomelab.net nor ntfy.thomelab.net. No backend runs, so "going
 # through" is a 502; a broken plugin or middleware shows as 404 or 500.
 cs_dir=$(mktemp -d)
 cs_cid=$(podman create "$image")
@@ -173,7 +173,7 @@ sed -i 's/127\.0\.0\.1:8180/127.0.0.1:8080/' "$cs_dir/traefik/dynamic/00-common.
 traefik_image=$(podman run --rm "$image" sed -n 's/^Image=//p' /usr/share/containers/systemd/traefik.container)
 crowdsec_image=$(podman run --rm "$image" sed -n 's/^Image=//p' /usr/share/containers/systemd/crowdsec.container)
 podman pod create --name cs-test --add-host sso.thomelab.net:127.0.0.1 \
-    --add-host netbird.thomelab.net:127.0.0.1 >/dev/null
+    --add-host netbird.thomelab.net:127.0.0.1 --add-host ntfy.thomelab.net:127.0.0.1 >/dev/null
 trap 'podman pod rm -f cs-test >/dev/null 2>&1 || true' EXIT
 podman run -d --pod cs-test --name cs-traefik -e CROWDSEC_BOUNCER_KEY=ci-test-key \
     --tmpfs /data --tmpfs /plugins-storage \
@@ -229,5 +229,7 @@ s=$(cs_status sso.thomelab.net)
 [ "$s" = 403 ] || { podman logs cs-crowdsec >&2; cs_fail "banned IP got '$s' on sso, expected 403"; }
 s=$(cs_status netbird.thomelab.net)
 [ "$s" != 403 ] || cs_fail "banned IP got 403 on netbird.thomelab.net, which must stay unfiltered"
+s=$(cs_status ntfy.thomelab.net)
+[ "$s" != 403 ] || cs_fail "banned IP got 403 on ntfy.thomelab.net, which must stay unfiltered (alerts)"
 podman pod rm -f cs-test >/dev/null
 trap - EXIT

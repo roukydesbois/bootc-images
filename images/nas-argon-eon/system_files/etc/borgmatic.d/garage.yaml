@@ -29,16 +29,28 @@ keep_monthly: 3
 compression: lz4
 archive_name_format: "garage-{now:%Y-%m-%d_%H-%M-%S}"
 match_archives: "sh:garage-*"
-# Garage's config (compose-files/garage/garage.toml) and metadata (LMDB in
-# compose-data/garage/meta). Not Garage's own metadata snapshots: they're full
-# copies of the database (GBs of new data each night), and the btrfs snapshot
-# borgmatic takes is already a consistent copy of the live LMDB database.
+# A fresh snapshot of Garage's metadata database, copied to
+# compose-data/garage/meta-backup, replaces the live LMDB database in the
+# archive (#225): the live file (7 GB) never deduplicated, ~3.8 GB of new data
+# a night; the snapshot is a compacted copy (~0.5 GB). If the snapshot fails,
+# so does this job (and only this one).
+commands:
+  - before: action
+    when:
+      - create
+    run:
+      - /usr/libexec/nas-argon-eon/garage-meta-snapshot
+# Garage's config (compose-files/garage/garage.toml), its node key and cluster
+# layout (compose-data/garage/meta) and that snapshot. Not the live database
+# (meta/db.lmdb) nor Garage's own snapshots (meta/snapshots: the copy above
+# holds the newest).
 # Was "composePlugin" (OMV's compose plugin) until 2026-11; the old
 # composePlugin-* archives are no longer pruned by this file, delete them once
 # this one has some history (README).
 patterns:
   - R /var/srv/ssd1tb/compose-files
   - R /var/srv/ssd1tb/compose-data
+  - '- fm:/var/srv/ssd1tb/compose-data/garage/meta/db.lmdb'
   - '- fm:/var/srv/ssd1tb/compose-data/garage/meta/snapshots'
 # The repository check runs from nextcloud-data.yaml only (same repo for all jobs)
 skip_actions:

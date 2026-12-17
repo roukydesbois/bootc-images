@@ -62,6 +62,7 @@ podman run --rm "$image" sh -c '
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/system-backup-prepare
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/tang-check
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/garage-buckets-prepare
+podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/garage-meta-snapshot
 podman run --rm "$image" python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' /usr/libexec/nas-argon-eon/karakeep-video-excludes
 podman run --rm "$image" rclone version >/dev/null
 podman run --rm -e BORGBASE_REPO=ssh://test@example.invalid/./repo "$image" \

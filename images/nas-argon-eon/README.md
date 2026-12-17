@@ -108,7 +108,7 @@ Daily at 03:30 (`nas-backup.timer`; after a missed run, at the next boot once ch
 | `nextcloud-data` | Nextcloud data | `appdata_*` (previews, caches) |
 | `paperless` | Paperless media | |
 | `cryptpad-files` | CryptPad blobs | |
-| `garage` | Garage config + metadata | Garage's own metadata snapshots (`meta/snapshots`) |
+| `garage` | Garage config, node key and layout, and a fresh snapshot of its metadata database (`garage-meta-snapshot` copies it to `compose-data/garage/meta-backup`) | the live database (`meta/db.lmdb`: 7 GB that never deduplicated, against ~0.5 GB for a compacted snapshot) and Garage's own snapshots (`meta/snapshots`) |
 | `garage-buckets` | the Nextcloud, Paperless and Immich CNPG backups (`cnpg-thomelab/<cluster>`) and the `openbao-snapshots` bucket, mirrored first by `garage-buckets-prepare` (rclone, read-only key, host-local `/etc/nas-argon-eon/garage-backup-copy.env`): the only other copy of them | the other CNPG clusters (Matrix, litellm: can be recreated) and buckets (Longhorn/Velero backups: too big for the plan) |
 | `karakeep-assets` | Karakeep assets (page archives, screenshots, images) | videos, listed by `karakeep-video-excludes` from each asset's `metadata.json`. No btrfs snapshot for this job: the generated excludes wouldn't match snapshot paths |
 | `system` | `/etc`, `/var/lib/netbird`, and from `system-backup-prepare`: each data disk's LUKS header, the `/etc` files changed from the image (`ostree admin config-diff`), `bootc status` | `/var/home` |
@@ -119,6 +119,7 @@ Daily at 03:30 (`nas-backup.timer`; after a missed run, at the next boot once ch
 - A dropped connection (borg exit 87) is retried 3 times, after 1, 2 then 3 minutes. Each job commits a checkpoint every 2 minutes, so a retry only uploads what the last checkpoint didn't save. Fedora's borgmatic 2.2.1 also re-ran jobs that had succeeded (upstream #1399): `build.sh` applies the 2.2.2 fix until Fedora ships it.
 - The repository is checked every 2 weeks, archive data every 3 months (it reads the data back from BorgBase).
 - A failed run sends a ntfy notification.
+- Restoring Garage's metadata (Garage's [recovery guide](https://garagehq.deuxfleurs.fr/documentation/operations/recovering/), option 2): extract `meta-backup` from the newest `garage` archive, `sudo systemctl stop garage`, move `meta/db.lmdb` aside, copy `meta-backup` (without its `SOURCE` file) to `meta/db.lmdb`, start Garage, then `sudo podman exec garage /garage repair -a --yes tables`. Single node: whatever was written after the snapshot (see `SOURCE` for its time) is lost. Garage's own snapshots in `meta/snapshots` (the 2 newest, local) are the first thing to try.
 - The `garage` job was called `composePlugin` (OMV's compose plugin) until November 2026. Its old `composePlugin-*` archives aren't pruned anymore; delete them once the `garage` archives have some history:
   ```bash
   sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/nas-argon-eon/borg.env borgmatic delete --match-archives 'sh:composePlugin-*' -c /etc/borgmatic.d/garage.yaml

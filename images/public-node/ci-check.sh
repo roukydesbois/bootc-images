@@ -196,8 +196,11 @@ s=$(cs_status sso.thomelab.net)
 [ "$s" = 502 ] || cs_fail "with crowdsec down, sso answered '$s', expected 502 (fail-open)"
 # Traefik loaded the local plugin. (The plugin's own "unreachable" errors are
 # expected here: crowdsec isn't running yet.)
-podman logs cs-traefik 2>&1 | grep -q 'Plugins loaded' || cs_fail "Traefik didn't load the plugin"
-if podman logs cs-traefik 2>&1 | grep -qiE 'plugins are disabled|error.*(loading|setting up|creating).*(plugin|middleware)|middleware .* does not exist'; then
+# (Log captured first: with pipefail, grep -q closing the pipe early would
+# fail `podman logs | grep -q` on SIGPIPE.)
+cs_log=$(podman logs cs-traefik 2>&1)
+grep -q 'Plugins loaded' <<<"$cs_log" || cs_fail "Traefik didn't load the plugin"
+if grep -qiE 'plugins are disabled|error.*(loading|setting up|creating).*(plugin|middleware)|middleware .* does not exist' <<<"$cs_log"; then
     cs_fail "Traefik couldn't set up the plugin or the middleware"
 fi
 podman run -d --pod cs-test --name cs-crowdsec -e DISABLE_AGENT=true -e DISABLE_ONLINE_API=true \

@@ -167,6 +167,7 @@ podman run --rm "$image" sh -c '
 cs_dir=$(mktemp -d)
 cs_cid=$(podman create "$image")
 podman cp "$cs_cid:/usr/share/public-node/traefik" "$cs_dir/traefik"
+podman cp "$cs_cid:/usr/share/public-node/crowdsec" "$cs_dir/crowdsec"
 podman rm -f "$cs_cid" >/dev/null
 sed -i -e 's/127\.0\.0\.1:8080/127.0.0.1:9080/' -e 's/certResolver: letsencrypt/options: default/' "$cs_dir/traefik/traefik.yml"
 sed -i 's/127\.0\.0\.1:8180/127.0.0.1:8080/' "$cs_dir/traefik/dynamic/00-common.yml"
@@ -206,7 +207,9 @@ fi
 # Its data dir must be a mount (the image refuses to start otherwise), as the
 # bind mount from /var/lib/crowdsec is on the host
 podman run -d --pod cs-test --name cs-crowdsec -e DISABLE_AGENT=true -e DISABLE_ONLINE_API=true \
-    -e BOUNCER_KEY_traefik=ci-test-key --tmpfs /var/lib/crowdsec/data "$crowdsec_image" >/dev/null
+    -e BOUNCER_KEY_traefik=ci-test-key --tmpfs /var/lib/crowdsec/data \
+    -v "$cs_dir/crowdsec/netbird-operator-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/public-node-netbird-operator-whitelist.yaml:ro,Z" \
+    "$crowdsec_image" >/dev/null
 ok=
 for _ in $(seq 1 60); do
     if podman exec cs-crowdsec cscli decisions add --ip 127.0.0.1 --duration 10m --reason ci >/dev/null 2>&1; then ok=1; break; fi
@@ -223,6 +226,15 @@ cs_type=$(podman run --rm "$image" sed -n 's/^ *type: *//p' /usr/share/public-no
 cs_line='Dec 17 12:30:00 carcavelos traefik[1234]: {"ClientAddr":"203.0.113.5:44179","ClientHost":"203.0.113.5","ClientPort":"44179","ClientUsername":"-","DownstreamContentSize":548,"DownstreamStatus":404,"Duration":1944658,"OriginContentSize":548,"OriginDuration":1800000,"OriginStatus":404,"Overhead":144658,"RequestAddr":"sso.thomelab.net","RequestContentSize":0,"RequestCount":12,"RequestHost":"sso.thomelab.net","RequestMethod":"GET","RequestPath":"/.env","RequestPort":"-","RequestProtocol":"HTTP/2.0","RequestScheme":"https","RetryAttempts":0,"RouterName":"keycloak@file","ServiceAddr":"127.0.0.1:8090","ServiceName":"keycloak@file","ServiceURL":"http://127.0.0.1:8090","StartLocal":"2026-12-17T12:30:00.000000000Z","StartUTC":"2026-12-17T12:30:00.000000000Z","TLSCipher":"TLS_AES_128_GCM_SHA256","TLSVersion":"1.3","entryPointName":"websecure","level":"info","msg":"","request_User-Agent":"curl/8.0","time":"2026-12-17T12:30:00Z"}'
 cs_explain=$(podman exec cs-crowdsec sh -c 'cscli hub update >/dev/null 2>&1; cscli collections install crowdsecurity/traefik >/dev/null 2>&1; cscli explain --type "$1" --log "$2" 2>&1' sh "$cs_type" "$cs_line" || true)
 grep -q '🟢 crowdsecurity/traefik-logs' <<<"$cs_explain" || { echo "$cs_explain" | tail -n 30 >&2; cs_fail "a Traefik line with type '$cs_type' doesn't parse"; }
+# The NetBird operator's resync reads are whitelisted (#234), and only them:
+# the same request from another user agent still counts
+cs_api='Dec 17 12:30:00 carcavelos traefik[1234]: {"ClientAddr":"203.0.113.5:44179","ClientHost":"203.0.113.5","ClientPort":"44179","ClientUsername":"-","DownstreamContentSize":312,"DownstreamStatus":200,"Duration":1944658,"OriginContentSize":312,"OriginDuration":1800000,"OriginStatus":200,"Overhead":144658,"RequestAddr":"netbird.thomelab.net","RequestContentSize":0,"RequestCount":12,"RequestHost":"netbird.thomelab.net","RequestMethod":"GET","RequestPath":"/api/networks/abc/resources/def","RequestPort":"-","RequestProtocol":"HTTP/2.0","RequestScheme":"https","RetryAttempts":0,"RouterName":"netbird-api@file","ServiceAddr":"127.0.0.1:8081","ServiceName":"netbird-management@file","ServiceURL":"http://127.0.0.1:8081","StartLocal":"2026-12-17T12:30:00.000000000Z","StartUTC":"2026-12-17T12:30:00.000000000Z","TLSCipher":"TLS_AES_128_GCM_SHA256","TLSVersion":"1.3","entryPointName":"websecure","level":"info","msg":"","request_User-Agent":"UA","time":"2026-12-17T12:30:00Z"}'
+cs_wl() { podman exec cs-crowdsec cscli explain --type "$cs_type" --log "${cs_api/UA/$1}" 2>&1 || true; }
+cs_out=$(cs_wl "netbird-operator/devel (linux/amd64)")
+grep -q 'public-node/netbird-operator-whitelist' <<<"$cs_out" && grep -qi 'whitelisted' <<<"$cs_out" \
+    || { echo "$cs_out" | tail -n 30 >&2; cs_fail "the operator's API read isn't whitelisted"; }
+cs_out=$(cs_wl "curl/8.0")
+if grep -qi 'whitelisted' <<<"$cs_out"; then echo "$cs_out" | tail -n 30 >&2; cs_fail "an API read from another user agent got whitelisted"; fi
 # The plugin pulls the ban list every 60 s
 for _ in $(seq 1 36); do [ "$(cs_status sso.thomelab.net)" = 403 ] && break; sleep 5; done
 s=$(cs_status sso.thomelab.net)

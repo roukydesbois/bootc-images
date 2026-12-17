@@ -1,0 +1,15 @@
+# Whitelist (crowdsec.container, #234): thomelab's NetBird operator re-reads
+# all its network resources from the management API at every resync (every
+# 15 min): ~50 GETs in a few seconds, which crowdsecurity/http-crawl-non_statics
+# took for a crawler, banning thomelab's egress address for 4 h (and with it
+# Keycloak for every thomelab app, OpenBao's OIDC login included).
+#
+# Narrow on purpose: a GET on the API, answered 200, from the operator's user
+# agent. The API only answers 200 to a valid token, so a spoofed user agent
+# alone isn't whitelisted, and probes (404s, 401s) still count.
+name: public-node/netbird-operator-whitelist
+description: "Don't count the NetBird operator's authenticated API reads"
+whitelist:
+  reason: "netbird-operator resync: authenticated GETs on the NetBird management API"
+  expression:
+    - evt.Meta.http_verb == "GET" && evt.Meta.http_status == "200" && evt.Meta.http_path startsWith "/api/" && evt.Meta.http_user_agent startsWith "netbird-operator/"

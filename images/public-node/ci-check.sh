@@ -213,6 +213,16 @@ for _ in $(seq 1 60); do
     sleep 3
 done
 [ -n "$ok" ] || { podman logs cs-crowdsec >&2; cs_fail "couldn't add a decision"; }
+# The acquisition's lines parse (#230): a Traefik access-log line in
+# journalctl's short output, the shape the journald source hands over, goes
+# through syslog-logs and traefik-logs. In cs-crowdsec, whose local API is up
+# by now: cscli explain runs the engine, which signs in to it. The collection
+# crowdsec.container sets in COLLECTIONS is installed by hand: the start script
+# skips COLLECTIONS when the agent is disabled, as in this test.
+cs_type=$(podman run --rm "$image" sed -n 's/^ *type: *//p' /usr/share/public-node/crowdsec/acquis.yaml)
+cs_line='Dec 17 12:30:00 carcavelos traefik[1234]: {"ClientAddr":"203.0.113.5:44179","ClientHost":"203.0.113.5","ClientPort":"44179","ClientUsername":"-","DownstreamContentSize":548,"DownstreamStatus":404,"Duration":1944658,"OriginContentSize":548,"OriginDuration":1800000,"OriginStatus":404,"Overhead":144658,"RequestAddr":"sso.thomelab.net","RequestContentSize":0,"RequestCount":12,"RequestHost":"sso.thomelab.net","RequestMethod":"GET","RequestPath":"/.env","RequestPort":"-","RequestProtocol":"HTTP/2.0","RequestScheme":"https","RetryAttempts":0,"RouterName":"keycloak@file","ServiceAddr":"127.0.0.1:8090","ServiceName":"keycloak@file","ServiceURL":"http://127.0.0.1:8090","StartLocal":"2026-12-17T12:30:00.000000000Z","StartUTC":"2026-12-17T12:30:00.000000000Z","TLSCipher":"TLS_AES_128_GCM_SHA256","TLSVersion":"1.3","entryPointName":"websecure","level":"info","msg":"","request_User-Agent":"curl/8.0","time":"2026-12-17T12:30:00Z"}'
+cs_explain=$(podman exec cs-crowdsec sh -c 'cscli hub update >/dev/null 2>&1; cscli collections install crowdsecurity/traefik >/dev/null 2>&1; cscli explain --type "$1" --log "$2" 2>&1' sh "$cs_type" "$cs_line" || true)
+grep -q '🟢 crowdsecurity/traefik-logs' <<<"$cs_explain" || { echo "$cs_explain" | tail -n 30 >&2; cs_fail "a Traefik line with type '$cs_type' doesn't parse"; }
 # The plugin pulls the ban list every 60 s
 for _ in $(seq 1 36); do [ "$(cs_status sso.thomelab.net)" = 403 ] && break; sleep 5; done
 s=$(cs_status sso.thomelab.net)

@@ -1,8 +1,12 @@
 # Traefik's access log (crowdsec.container, #228): JSON lines on Traefik's
 # stdout, kept by journald with the container's name (podman's journald log
-# driver). Parsed by crowdsecurity/traefik-logs (collection crowdsecurity/traefik).
+# driver). The source reads journalctl's short output
+# ("<date> <host> traefik[<pid>]: {json}"), so the type is syslog (#230):
+# crowdsecurity/syslog-logs takes program=traefik and the JSON message from it,
+# then crowdsecurity/traefik-logs parses the JSON. With type traefik the
+# prefix stayed in the message and no line parsed.
 source: journalctl
 journalctl_filter:
   - CONTAINER_NAME=traefik
 labels:
-  type: traefik
+  type: syslog

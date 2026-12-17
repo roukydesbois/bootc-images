@@ -5,7 +5,7 @@ http:
       rule: Host(`home.thomelab.net`)
       entryPoints: [websecure]
       service: homepage
-      middlewares: [secure-headers]
+      middlewares: [crowdsec, secure-headers]
   services:
     homepage:
       loadBalancer:

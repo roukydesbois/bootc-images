@@ -73,6 +73,15 @@ providers:
     # provider: no routes at all, seen on carcavelos' first boot).
     watch: false
 
+# CrowdSec bouncer (#228), as a local plugin: its source is baked into the
+# image (build.sh) and mounted at /plugins-local, so nothing is downloaded
+# from the plugin catalog when Traefik starts. The middleware is in
+# dynamic/00-common.yml.
+experimental:
+  localPlugins:
+    crowdsec:
+      moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+
 certificatesResolvers:
   letsencrypt:
     acme:

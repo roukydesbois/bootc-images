@@ -35,6 +35,27 @@ http:
         average: 10
         period: 1m
         burst: 10
+    # CrowdSec bouncer (#228): 403 for IPs that crowdsec.container banned or
+    # that are on the community blocklist. Stream mode: the ban list is
+    # pulled from the local API every minute and checked in memory.
+    # Fail-open: with the local API unreachable (crowdsec down, or still
+    # starting at boot) requests go through, they're never blocked for it.
+    # Only on Traefik's own app routes, never on netbird.thomelab.net: a false
+    # positive must not cut the mesh's control plane.
+    crowdsec:
+      plugin:
+        crowdsec:
+          enabled: true
+          crowdsecMode: stream
+          crowdsecLapiScheme: http
+          crowdsecLapiHost: 127.0.0.1:8180
+          crowdsecLapiKey: '{{ env "CROWDSEC_BOUNCER_KEY" }}'
+          updateIntervalSeconds: 60
+          updateMaxFailure: -1
+          streamStartupBlock: false
+          # Clients connect straight to Traefik (host network): always use
+          # the peer address, never a client-supplied X-Forwarded-For
+          forwardedHeadersTrustedIPs: ["127.0.0.1/32"]
 
 # TLS for Traefik's own routes (#169). TLS 1.2 is already Traefik v3's
 # minimum; stated here so it doesn't depend on a default. The passthrough to

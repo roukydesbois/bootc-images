@@ -1,0 +1,9 @@
+[Unit]
+# ntfy alert with the end of the journal when it fails (common/)
+OnFailure=bootc-images-notify-failure@%n.service
+Description=Render the CrowdSec bouncer key for crowdsec and Traefik (generated once on this host)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/public-node/crowdsec-config

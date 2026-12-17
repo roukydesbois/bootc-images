@@ -141,3 +141,71 @@ podman run --rm -e HOME=/tmp "$image" sh -c '
     zellij setup --check | grep -q "\[CONFIG FILE\]: Well defined"
     zellij setup --check | grep -q "LOOKING FOR CONFIG FILE FROM\]: \"/etc/zellij/config.kdl\""
 '
+
+# CrowdSec (#228): the bouncer key renders for both sides and is kept
+podman run --rm "$image" sh -c '
+    set -e
+    SECRETS=/tmp/s OUT=/tmp/o /usr/libexec/public-node/crowdsec-config
+    key=$(cat /tmp/s/bouncer-key)
+    test -n "$key"
+    grep -qx "BOUNCER_KEY_traefik=$key" /tmp/o/crowdsec.env
+    grep -qx "CROWDSEC_BOUNCER_KEY=$key" /tmp/o/traefik.env
+    SECRETS=/tmp/s OUT=/tmp/o /usr/libexec/public-node/crowdsec-config
+    test "$(cat /tmp/s/bouncer-key)" = "$key"
+'
+
+# CrowdSec bouncer end to end (#228): Traefik (traefik.container's image) with
+# this image's static and dynamic config and vendored plugin, and CrowdSec's
+# local API (crowdsec.container's image), in one pod. In a pod they share a
+# network namespace, so the test copy moves Traefik's localhost dashboard off
+# 8080 and points the plugin at the API's own 8080 (published as
+# 127.0.0.1:8180 on the host), and drops the ACME resolver (no Let's Encrypt
+# calls from CI). Checks: 1. crowdsec down, requests still go through
+# (fail-open); 2. a banned IP gets 403 on an app route, with the key from the
+# environment; 3. never on netbird.thomelab.net. No backend runs, so "going
+# through" is a 502; a broken plugin or middleware shows as 404 or 500.
+cs_dir=$(mktemp -d)
+cs_cid=$(podman create "$image")
+podman cp "$cs_cid:/usr/share/public-node/traefik" "$cs_dir/traefik"
+podman rm -f "$cs_cid" >/dev/null
+sed -i -e 's/127\.0\.0\.1:8080/127.0.0.1:9080/' -e '/certResolver: letsencrypt/d' "$cs_dir/traefik/traefik.yml"
+sed -i 's/127\.0\.0\.1:8180/127.0.0.1:8080/' "$cs_dir/traefik/dynamic/00-common.yml"
+traefik_image=$(podman run --rm "$image" sed -n 's/^Image=//p' /usr/share/containers/systemd/traefik.container)
+crowdsec_image=$(podman run --rm "$image" sed -n 's/^Image=//p' /usr/share/containers/systemd/crowdsec.container)
+podman pod create --name cs-test --add-host sso.thomelab.net:127.0.0.1 \
+    --add-host netbird.thomelab.net:127.0.0.1 >/dev/null
+trap 'podman pod rm -f cs-test >/dev/null 2>&1 || true' EXIT
+podman run -d --pod cs-test --name cs-traefik -e CROWDSEC_BOUNCER_KEY=ci-test-key \
+    --tmpfs /data --tmpfs /plugins-storage \
+    -v "$cs_dir/traefik/traefik.yml:/etc/traefik/traefik.yml:ro,Z" \
+    -v "$cs_dir/traefik/dynamic:/etc/traefik/dynamic:ro,Z" \
+    -v "$cs_dir/traefik/plugins-local:/plugins-local:ro,Z" \
+    "$traefik_image" >/dev/null
+# HTTP status of https://<host>/ as Traefik answers it (busybox wget, SNI = host)
+cs_status() {
+    podman exec cs-traefik sh -c "wget -q -S -O /dev/null --no-check-certificate https://$1/ 2>&1 |
+        sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -n 1"
+}
+cs_fail() { echo "crowdsec check: $1" >&2; podman logs cs-traefik >&2 || true; exit 1; }
+for _ in $(seq 1 30); do [ -n "$(cs_status sso.thomelab.net)" ] && break; sleep 2; done
+s=$(cs_status sso.thomelab.net)
+[ "$s" = 502 ] || cs_fail "with crowdsec down, sso answered '$s', expected 502 (fail-open)"
+if podman logs cs-traefik 2>&1 | grep -iE 'plugin' | grep -qiE 'error|unable|fail'; then
+    cs_fail "Traefik logged a plugin error"
+fi
+podman run -d --pod cs-test --name cs-crowdsec -e DISABLE_AGENT=true -e DISABLE_ONLINE_API=true \
+    -e BOUNCER_KEY_traefik=ci-test-key "$crowdsec_image" >/dev/null
+ok=
+for _ in $(seq 1 60); do
+    if podman exec cs-crowdsec cscli decisions add --ip 127.0.0.1 --duration 10m --reason ci >/dev/null 2>&1; then ok=1; break; fi
+    sleep 3
+done
+[ -n "$ok" ] || { podman logs cs-crowdsec >&2; cs_fail "couldn't add a decision"; }
+# The plugin pulls the ban list every 60 s
+for _ in $(seq 1 36); do [ "$(cs_status sso.thomelab.net)" = 403 ] && break; sleep 5; done
+s=$(cs_status sso.thomelab.net)
+[ "$s" = 403 ] || { podman logs cs-crowdsec >&2; cs_fail "banned IP got '$s' on sso, expected 403"; }
+s=$(cs_status netbird.thomelab.net)
+[ "$s" != 403 ] || cs_fail "banned IP got 403 on netbird.thomelab.net, which must stay unfiltered"
+podman pod rm -f cs-test >/dev/null
+trap - EXIT

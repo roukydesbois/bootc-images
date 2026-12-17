@@ -39,6 +39,7 @@ The host layer, the reverse proxy, NetBird, Keycloak, Vaultwarden, ntfy, gatus, 
 
 - **Metrics** (`node-exporter.container`, `prometheus-agent.container`): node_exporter (host metrics, `127.0.0.1:9100`) and Traefik's own metrics (`127.0.0.1:8080/metrics`) are scraped every minute by Prometheus in **agent mode**, which pushes them to thomelab's Prometheus over the NetBird mesh (remote write to the cluster's Prometheus Service; thomelab-ops policy `carcavelos - metrics`, tcp/9090 only). Series carry `cluster="carcavelos"` and keep the `node-exporter` job name, so the cluster's node alerts and dashboards apply. thomelab alerts with `PublicNodeMetricsMissing` when the push stops. The agent's write-ahead log (`/var/lib/prometheus-agent`) holds samples while thomelab is unreachable.
 - **Logs** (`alloy.container`): Alloy reads the systemd journal and pushes it to thomelab's log receiver over the mesh (Alloy's push-only `loki.source.api`, Service `monitoring/alloy-push`; thomelab-ops policy `carcavelos - logs`, tcp/3500 only), which masks secrets and stores it in Loki for 31 days (thomelab-infra#765). Labels: `cluster="carcavelos"`, `node`, `role`, plus `unit`, `container` (podman), `syslog_identifier`, `level` and `transport` from the journal. In Grafana: `{cluster="carcavelos", unit="traefik.service"}`. Its read position is in `/var/lib/alloy`. While thomelab is unreachable Alloy retries with backoff, then drops what it can't send; the local journal still has everything. prometheus-agent scrapes Alloy's own metrics (job `alloy`).
+- **CrowdSec** (`crowdsec.container`, #228): the security engine reads Traefik's JSON access log from the journal (`/usr/share/public-node/crowdsec/acquis.yaml`, collection `crowdsecurity/traefik`: scanners, CVE probes, credential stuffing across accounts) and bans the source IP for 4 hours. It's registered with CrowdSec's central API, so it also gets the community blocklist and shares what it detects. The bans are enforced by CrowdSec's **bouncer plugin inside Traefik** (middleware `crowdsec` in `dynamic/00-common.yml`, 403), on Keycloak, Vaultwarden, ntfy, gatus and homepage only. Not on `netbird.thomelab.net`, so a false positive can't cut the mesh's control plane, and not on the TLS passthrough, which Traefik doesn't see at the HTTP layer. The plugin's source is baked into the image (`/usr/share/public-node/traefik/plugins-local`, version in `build.sh`), so Traefik never downloads it at boot. It **fails open**: while CrowdSec is down or still starting, every request goes through. The engine's local API is on `127.0.0.1:8180`; its config and database are in `/var/lib/crowdsec`. The bouncer key is generated on the first start (`public-node-crowdsec-config.service`, see [Secrets](#secrets)). See [CrowdSec](#crowdsec) to unban or allowlist an IP.
 
 ## Installation
 
@@ -112,11 +113,32 @@ Secrets are root-only files in `/etc/public-node/secrets/` (created 0700 by tmpf
 | `/etc/public-node/secrets/forgejo/oidc-client-secret` | Secret of the Keycloak client `forgejo` (thomelab-ops `tofu/keycloak`: `tofu output -json keycloak_client_secrets \| jq -r .forgejo`). Forgejo stays inactive until it exists. |
 | `/etc/public-node/secrets/forgejo/framagit-token` | Framagit personal access token of `roukydesbois`, scopes **`read_api` and `read_repository` only**, longest expiry Framagit allows. The mirror sync and the export stay inactive until it exists. To rotate it, replace the file: the next sync recreates the mirrors with the new token. |
 | `/etc/public-node/secrets/forgejo/secret-key` | **Generated** on the first start (`public-node-forgejo-config.service`), not placed by hand. It encrypts the login source's and the mirrors' credentials in Forgejo's database: never change it. It's in the backup with the other secrets. |
+| `/etc/public-node/secrets/crowdsec/bouncer-key` | **Generated** on the first start (`public-node-crowdsec-config.service`), not placed by hand: the key Traefik's bouncer plugin uses on CrowdSec's local API. Rendered into `/run/public-node/crowdsec/` for both containers. Deleting it makes a new one at the next boot. |
 | `/etc/public-node/secrets/gatus/gatus.env` | `NTFY_TOKEN` (cluster secret `gatus-ntfy`, key `token`), `HEARTBEAT_TOKEN` (`gatus-heartbeat`, key `token`), `BACKUP_HEARTBEAT_TOKEN` (new random value), `OIDC_CLIENT_SECRET` (Keycloak client `gatus-admin`, thomelab-ops tofu), `ADMIN_SUBJECT` (your Keycloak user ID) |
 
 Env files from a cluster secret: `kubectl -n <NAMESPACE> get secret <SECRET> -o json | jq -r '.data | to_entries[] | "\(.key)=\(.value | @base64d)"'`. The two above are passed to their container as they are (`EnvironmentFile=`), so no render step is needed.
 
 One value per file, mode 0600. Containers that run as another user than root get them through env files rendered into `/run` by root (`public-node-*-config.service`), never by reading these files themselves. The datastore key only works with the SQLite store it encrypted: they move together, at cutover.
+
+## CrowdSec
+
+Everything goes through `cscli` in the container, over SSH (NetBird or Tailscale: SSH isn't on the public interface, so a ban never blocks it):
+
+```bash
+sudo podman exec crowdsec cscli decisions list               # current bans (local + manual; the blocklist with -a)
+sudo podman exec crowdsec cscli decisions delete --ip <IP>    # unban; Traefik picks it up within a minute
+sudo podman exec crowdsec cscli alerts list                   # what was detected, by scenario
+sudo podman exec crowdsec cscli metrics                       # lines read and parsed, bouncer pulls
+```
+
+To never ban an address (your home IP, for example), add it to an allowlist on the box rather than in this public repo. It's stored in CrowdSec's database in `/var/lib/crowdsec`:
+
+```bash
+sudo podman exec crowdsec cscli allowlists create home -d "never ban"
+sudo podman exec crowdsec cscli allowlists add home <IP>
+```
+
+If you're banned and can't reach `sso.thomelab.net`: SSH over NetBird or Tailscale still works (neither goes through Traefik's HTTP routes), then delete the decision as above.
 
 ## Backups
 

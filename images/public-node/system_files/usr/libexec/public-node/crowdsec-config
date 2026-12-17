@@ -1,0 +1,21 @@
+#!/bin/bash
+# Renders the CrowdSec bouncer key (#228) into env files for both sides: the
+# engine registers a bouncer named "traefik" with it (BOUNCER_KEY_traefik),
+# and Traefik's dynamic config reads it with {{ env "CROWDSEC_BOUNCER_KEY" }}.
+# The key is generated on the first run and kept in the secrets dir (in the
+# backup). Run by public-node-crowdsec-config.service, which crowdsec and
+# traefik require. Paths can be overridden for tests: SECRETS, OUT.
+set -euo pipefail
+secrets=${SECRETS:-/etc/public-node/secrets/crowdsec}
+out=${OUT:-/run/public-node/crowdsec}
+
+umask 077
+mkdir -p "$secrets" "$out"
+if [ ! -s "$secrets/bouncer-key" ]; then
+    head -c 32 /dev/urandom | base64 -w0 | tr -d '+/=' >"$secrets/bouncer-key"
+    echo "generated $secrets/bouncer-key"
+fi
+key=$(tr -d '\n\r' <"$secrets/bouncer-key")
+
+printf 'BOUNCER_KEY_traefik=%s\n' "$key" >"$out/crowdsec.env"
+printf 'CROWDSEC_BOUNCER_KEY=%s\n' "$key" >"$out/traefik.env"

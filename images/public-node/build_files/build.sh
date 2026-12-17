@@ -67,6 +67,19 @@ echo "$(cut -d' ' -f1 "$zellij_tmp/zellij.sha256sum")  $zellij_tmp/zellij" | sha
 install -m 0755 "$zellij_tmp/zellij" /usr/bin/zellij
 rm -rf "$zellij_tmp"
 
+# CrowdSec bouncer plugin for Traefik (#228), as a local plugin: its source
+# (vendored Go dependencies included) is interpreted by Traefik at start, from
+# /usr/share/public-node/traefik/plugins-local (traefik.container). Baked in
+# so a boot never depends on Traefik's plugin catalog.
+# renovate: datasource=github-releases depName=maxlerebourg/crowdsec-bouncer-traefik-plugin
+CROWDSEC_PLUGIN_VERSION=v1.8.5
+crowdsec_plugin_dir=/usr/share/public-node/traefik/plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+mkdir -p "$crowdsec_plugin_dir"
+curl -fsSL --retry 3 "https://github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/archive/refs/tags/${CROWDSEC_PLUGIN_VERSION}.tar.gz" |
+    tar -xz -C "$crowdsec_plugin_dir" --strip-components=1
+test -s "$crowdsec_plugin_dir/bouncer.go"
+test -d "$crowdsec_plugin_dir/vendor"
+
 ### Services
 
 systemctl enable public-node-firewall.service
@@ -87,7 +100,7 @@ for quadlet in traefik.container netbird-management.container netbird-signal.con
     keycloak-postgres.container keycloak.container vaultwarden.container ntfy.container \
     gatus-public.container gatus-private.container homepage.container \
     homepage-oauth2-proxy.container node-exporter.container prometheus-agent.container \
-    alloy.container forgejo.container; do
+    alloy.container forgejo.container crowdsec.container; do
     ln -sf "/usr/share/containers/systemd/$quadlet" "/usr/lib/bootc/bound-images.d/$quadlet"
 done
 systemctl enable public-node-backup.timer public-node-backup-prune.timer

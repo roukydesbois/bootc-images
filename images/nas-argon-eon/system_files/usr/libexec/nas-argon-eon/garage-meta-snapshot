@@ -1,0 +1,39 @@
+#!/bin/bash
+# Run by borgmatic before the "garage" job (/etc/borgmatic.d/garage.yaml):
+# have Garage write a fresh snapshot of its metadata database and put a copy
+# at a fixed path, which the job archives instead of the live database (#225).
+#
+# The live LMDB file (meta/db.lmdb, 7 GB in December 2026) doesn't deduplicate:
+# LMDB writes every change to a reused free page somewhere in the file and
+# never shrinks it, so each night's backup was ~3.8 GB of new data. Garage's
+# snapshots are compacted copies, about the size of the actual data (~0.5 GB).
+# Restoring one is Garage's documented recovery path (README, "Backups").
+set -euo pipefail
+meta=/var/srv/ssd1tb/compose-data/garage/meta
+out=/var/srv/ssd1tb/compose-data/garage/meta-backup
+
+# A borgmatic retry runs this again: reuse a copy made in the last 3 hours, so
+# the retry resumes from the checkpoint instead of uploading a new snapshot
+if [[ -f $out/SOURCE ]] && [[ -n $(find "$out/SOURCE" -mmin -180) ]]; then
+    echo "garage-meta-snapshot: reusing $(<"$out/SOURCE")"
+    exit 0
+fi
+
+# Synchronous: returns once the snapshot is written. Garage keeps the 2 newest
+# snapshots in meta/snapshots (its automatic ones included).
+podman exec garage /garage meta snapshot
+
+newest=$(find "$meta/snapshots" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tail -n 1)
+if [[ -z $newest ]]; then
+    echo "garage-meta-snapshot: no snapshot in $meta/snapshots" >&2
+    exit 1
+fi
+
+# Same btrfs filesystem: a reflink copy takes no time and no space. Replace the
+# previous copy only once the new one is complete.
+rm -rf "$out.new"
+cp -a --reflink=auto "$meta/snapshots/$newest" "$out.new"
+echo "$newest" >"$out.new/SOURCE"
+rm -rf "$out"
+mv "$out.new" "$out"
+echo "garage-meta-snapshot: $out is snapshot $newest ($(du -sh "$out" | cut -f1))"

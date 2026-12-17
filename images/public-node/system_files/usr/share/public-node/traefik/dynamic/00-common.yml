@@ -40,8 +40,9 @@ http:
     # pulled from the local API every minute and checked in memory.
     # Fail-open: with the local API unreachable (crowdsec down, or still
     # starting at boot) requests go through, they're never blocked for it.
-    # Only on Traefik's own app routes, never on netbird.thomelab.net: a false
-    # positive must not cut the mesh's control plane.
+    # Only on Traefik's own app routes, never on netbird.thomelab.net (a false
+    # positive must not cut the mesh's control plane) nor on ntfy (alerts must
+    # get through a ban, #232).
     crowdsec:
       plugin:
         crowdsec:

@@ -203,8 +203,10 @@ grep -q 'Plugins loaded' <<<"$cs_log" || cs_fail "Traefik didn't load the plugin
 if grep -qiE 'plugins are disabled|error.*(loading|setting up|creating).*(plugin|middleware)|middleware .* does not exist' <<<"$cs_log"; then
     cs_fail "Traefik couldn't set up the plugin or the middleware"
 fi
+# Its data dir must be a mount (the image refuses to start otherwise), as the
+# bind mount from /var/lib/crowdsec is on the host
 podman run -d --pod cs-test --name cs-crowdsec -e DISABLE_AGENT=true -e DISABLE_ONLINE_API=true \
-    -e BOUNCER_KEY_traefik=ci-test-key "$crowdsec_image" >/dev/null
+    -e BOUNCER_KEY_traefik=ci-test-key --tmpfs /var/lib/crowdsec/data "$crowdsec_image" >/dev/null
 ok=
 for _ in $(seq 1 60); do
     if podman exec cs-crowdsec cscli decisions add --ip 127.0.0.1 --duration 10m --reason ci >/dev/null 2>&1; then ok=1; break; fi

@@ -6,7 +6,7 @@ http:
       rule: Host(`passwords.thomelab.net`)
       entryPoints: [websecure]
       service: vaultwarden
-      middlewares: [hsts]
+      middlewares: [crowdsec, hsts]
   services:
     vaultwarden:
       loadBalancer:

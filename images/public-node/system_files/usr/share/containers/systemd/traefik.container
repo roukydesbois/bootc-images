@@ -9,6 +9,10 @@ OnFailure=bootc-images-notify-failure@%n.service
 Description=Traefik reverse proxy
 Wants=network-online.target
 After=network-online.target public-node-firewall.service
+# CrowdSec bouncer key for the plugin's middleware (#228). Not the crowdsec
+# container itself: the plugin fails open while it's away.
+Requires=public-node-crowdsec-config.service
+After=public-node-crowdsec-config.service
 
 [Container]
 # Also a bootc logically bound image (build.sh): `bootc upgrade` pulls it
@@ -21,6 +25,12 @@ Network=host
 Volume=/usr/share/public-node/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
 Volume=/usr/share/public-node/traefik/dynamic:/etc/traefik/dynamic:ro
 Volume=/var/lib/traefik:/data:Z
+# CrowdSec bouncer plugin source (local plugin, traefik.yml), read from
+# ./plugins-local: the image has no WORKDIR, so that's /plugins-local
+Volume=/usr/share/public-node/traefik/plugins-local:/plugins-local:ro
+Tmpfs=/plugins-storage
+# CROWDSEC_BOUNCER_KEY, read by dynamic/00-common.yml
+EnvironmentFile=/run/public-node/crowdsec/traefik.env
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL

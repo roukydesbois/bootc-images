@@ -1,0 +1,8 @@
+# Traefik's access log (crowdsec.container, #228): JSON lines on Traefik's
+# stdout, kept by journald with the container's name (podman's journald log
+# driver). Parsed by crowdsecurity/traefik-logs (collection crowdsecurity/traefik).
+source: journalctl
+journalctl_filter:
+  - CONTAINER_NAME=traefik
+labels:
+  type: traefik

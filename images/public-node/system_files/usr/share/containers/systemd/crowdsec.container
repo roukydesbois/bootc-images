@@ -1,0 +1,51 @@
+# CrowdSec security engine (#228): reads Traefik's JSON access log from the
+# journal, detects scanners, CVE probes and credential stuffing
+# (collection crowdsecurity/traefik), and serves the ban list on its local API
+# (127.0.0.1:8180) to the bouncer plugin inside Traefik (dynamic/00-common.yml).
+# Registered with CrowdSec's central API: it receives the community blocklist
+# and shares the attacks it detects.
+#
+# Fail-open by design: if this container is down, Traefik keeps serving (the
+# plugin is set to never block when the local API can't be reached).
+# Unban / allowlist: README, "CrowdSec".
+[Unit]
+Description=CrowdSec security engine (Traefik access log)
+OnFailure=bootc-images-notify-failure@%n.service
+# Bouncer key, generated once (public-node-crowdsec-config.service)
+Requires=public-node-crowdsec-config.service
+After=public-node-crowdsec-config.service network-online.target
+Wants=network-online.target
+
+[Container]
+# The -debian flavour: the only one with journalctl, which the journald
+# acquisition runs
+Image=docker.io/crowdsecurity/crowdsec:v1.8.3-debian@sha256:311288f1ae7dd825de9cbcdd7c5ad2174b85c3caefc88d19202f693d74d6f5dc
+ContainerName=crowdsec
+Network=crowdsec.network
+# Local API for the bouncer, localhost only. Its own port 8080 is Traefik's
+# dashboard on the host.
+PublishPort=127.0.0.1:8180:8080
+Environment=COLLECTIONS=crowdsecurity/traefik
+EnvironmentFile=/run/public-node/crowdsec/crowdsec.env
+# Reads the journal files directly (root-owned, 0640), like alloy.container:
+# root in the container, and SELinux would deny a container reading the
+# host's /var/log/journal.
+SecurityLabelDisable=true
+Volume=/var/log/journal:/var/log/journal:ro
+Volume=/etc/machine-id:/etc/machine-id:ro
+# Config (hub items, central API credentials) and the decisions database
+Volume=/var/lib/crowdsec/config:/etc/crowdsec
+Volume=/var/lib/crowdsec/data:/var/lib/crowdsec/data
+Volume=/usr/share/public-node/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro
+NoNewPrivileges=true
+# Typically 100-200 MB
+PodmanArgs=--memory=384m
+
+[Service]
+Restart=always
+RestartSec=30
+# The first start downloads the hub items
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

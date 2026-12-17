@@ -5,12 +5,12 @@ http:
       rule: Host(`status.thomelab.net`)
       entryPoints: [websecure]
       service: gatus-public
-      middlewares: [secure-headers]
+      middlewares: [crowdsec, secure-headers]
     gatus-private:
       rule: Host(`status-admin.thomelab.net`)
       entryPoints: [websecure]
       service: gatus-private
-      middlewares: [secure-headers]
+      middlewares: [crowdsec, secure-headers]
   services:
     gatus-public:
       loadBalancer:

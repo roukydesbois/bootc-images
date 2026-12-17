@@ -8,7 +8,7 @@ http:
       entryPoints: [websecure]
       service: ntfy
       # It sent no security headers at all (#169)
-      middlewares: [secure-headers]
+      middlewares: [crowdsec, secure-headers]
   services:
     ntfy:
       loadBalancer:

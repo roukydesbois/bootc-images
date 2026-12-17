@@ -115,7 +115,8 @@ Daily at 03:30 (`nas-backup.timer`; after a missed run, at the next boot once ch
 
 - Each source's btrfs subvolume is snapshotted first, so the backup is consistent while the apps keep writing.
 - `compact` runs after `prune`, so pruned archives actually free space.
-- A dropped connection (borg exit 87) is retried 3 times, 1 minute apart. Each job commits a checkpoint every 2 minutes, so a retry only uploads what the last checkpoint didn't save. Fedora's borgmatic 2.2.1 also re-ran jobs that had succeeded (upstream #1399): `build.sh` applies the 2.2.2 fix until Fedora ships it.
+- ssh sends a keepalive to BorgBase every 30 seconds (`ServerAliveInterval` in each job's `ssh_command`), so a quiet stretch (borg reading and hashing a large file) doesn't let a NAT or ISP idle timer drop the session. After 3 minutes without an answer ssh gives up, and the job is retried.
+- A dropped connection (borg exit 87) is retried 3 times, after 1, 2 then 3 minutes. Each job commits a checkpoint every 2 minutes, so a retry only uploads what the last checkpoint didn't save. Fedora's borgmatic 2.2.1 also re-ran jobs that had succeeded (upstream #1399): `build.sh` applies the 2.2.2 fix until Fedora ships it.
 - The repository is checked every 2 weeks, archive data every 3 months (it reads the data back from BorgBase).
 - A failed run sends a ntfy notification.
 - The `garage` job was called `composePlugin` (OMV's compose plugin) until November 2026. Its old `composePlugin-*` archives aren't pruned anymore; delete them once the `garage` archives have some history:

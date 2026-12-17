@@ -12,7 +12,7 @@ repositories:
   - path: ${BORGBASE_REPO}
     label: borgbase
 encryption_passcommand: cat /etc/nas-argon-eon/borg-passphrase
-ssh_command: ssh -i /etc/nas-argon-eon/borgbase-ssh-key -o StrictHostKeyChecking=accept-new
+ssh_command: ssh -i /etc/nas-argon-eon/borgbase-ssh-key -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=6
 retries: 3
 retry_wait: 60
 # Commit a checkpoint every 2 minutes: when the connection to BorgBase is

@@ -207,6 +207,25 @@ fi
 # bind mount from /var/lib/crowdsec is on the host
 podman run -d --pod cs-test --name cs-crowdsec -e DISABLE_AGENT=true -e DISABLE_ONLINE_API=true \
     -e BOUNCER_KEY_traefik=ci-test-key --tmpfs /var/lib/crowdsec/data "$crowdsec_image" >/dev/null
+# The acquisition's lines parse (#230): a Traefik access-log line in
+# journalctl's short output, the shape the journald source hands over, goes
+# through syslog-logs and traefik-logs.
+cs_type=$(podman run --rm "$image" sed -n 's/^ *type: *//p' /usr/share/public-node/crowdsec/acquis.yaml)
+cs_line='Dec 17 12:30:00 carcavelos traefik[1234]: {"ClientAddr":"203.0.113.5:44179","ClientHost":"203.0.113.5","ClientPort":"44179","ClientUsername":"-","DownstreamContentSize":548,"DownstreamStatus":404,"Duration":1944658,"OriginContentSize":548,"OriginDuration":1800000,"OriginStatus":404,"Overhead":144658,"RequestAddr":"sso.thomelab.net","RequestContentSize":0,"RequestCount":12,"RequestHost":"sso.thomelab.net","RequestMethod":"GET","RequestPath":"/.env","RequestPort":"-","RequestProtocol":"HTTP/2.0","RequestScheme":"https","RetryAttempts":0,"RouterName":"keycloak@file","ServiceAddr":"127.0.0.1:8090","ServiceName":"keycloak@file","ServiceURL":"http://127.0.0.1:8090","StartLocal":"2026-12-17T12:30:00.000000000Z","StartUTC":"2026-12-17T12:30:00.000000000Z","TLSCipher":"TLS_AES_128_GCM_SHA256","TLSVersion":"1.3","entryPointName":"websecure","level":"info","msg":"","request_User-Agent":"curl/8.0","time":"2026-12-17T12:30:00Z"}'
+# Not through the image's start script (it would also start the engine): copy
+# its default config from /staging as that script does, then install the
+# collection crowdsec.container sets in COLLECTIONS
+podman run -d --pod cs-test --name cs-parse --tmpfs /var/lib/crowdsec/data \
+    --entrypoint sleep "$crowdsec_image" infinity >/dev/null
+podman exec cs-parse sh -c 'cp -a /staging/etc/crowdsec/. /etc/crowdsec/ && cp -a /staging/var/lib/crowdsec/data/. /var/lib/crowdsec/data/ 2>/dev/null; true'
+cs_explain=
+for _ in $(seq 1 10); do
+    cs_explain=$(podman exec cs-parse sh -c 'cscli hub update >/dev/null 2>&1; cscli collections install crowdsecurity/traefik >/dev/null 2>&1; cscli explain --type "$1" --log "$2" 2>&1' sh "$cs_type" "$cs_line") && break
+    sleep 5
+done
+podman rm -f cs-parse >/dev/null
+grep -q '🟢 crowdsecurity/traefik-logs' <<<"$cs_explain" || { echo "$cs_explain" >&2; cs_fail "a Traefik line with type '$cs_type' doesn't parse"; }
+
 ok=
 for _ in $(seq 1 60); do
     if podman exec cs-crowdsec cscli decisions add --ip 127.0.0.1 --duration 10m --reason ci >/dev/null 2>&1; then ok=1; break; fi

@@ -37,6 +37,8 @@ Volume=/etc/machine-id:/etc/machine-id:ro
 Volume=/var/lib/crowdsec/config:/etc/crowdsec
 Volume=/var/lib/crowdsec/data:/var/lib/crowdsec/data
 Volume=/usr/share/public-node/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro
+# Local whitelist parser (#234): the NetBird operator's resync bursts
+Volume=/usr/share/public-node/crowdsec/netbird-operator-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/public-node-netbird-operator-whitelist.yaml:ro
 NoNewPrivileges=true
 # Typically 100-200 MB
 PodmanArgs=--memory=384m

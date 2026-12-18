@@ -1,0 +1,451 @@
+#!/usr/bin/python3
+"""Copies the items of a Jellyfin playlist to local storage for offline Kodi.
+
+Run by jellyfin-offline.service. Movies go to Movies/, episodes to TV Shows/,
+named the way Kodi's scanner expects, with .nfo files and artwork so the
+"Local information only" scraper builds the library without internet:
+
+    Movies/Title (Year)/Title (Year).mkv (+ .nfo, -poster.jpg, -fanart.jpg)
+    TV Shows/Show (Year)/tvshow.nfo, poster.jpg, fanart.jpg, season01-poster.jpg
+    TV Shows/Show (Year)/Season 01/Show S01E02.mkv (+ .nfo, -thumb.jpg)
+
+A series or season in the playlist stands for all of its episodes. Files that
+an earlier run wrote and that the playlist no longer covers are deleted; other
+files in the folder are left alone. Nothing is deleted unless the whole
+playlist was read.
+
+Settings come from the environment (EnvironmentFile of the service):
+JELLYFIN_URL, JELLYFIN_API_KEY, JELLYFIN_USER, JELLYFIN_PLAYLIST,
+JELLYFIN_OFFLINE_DIR, JELLYFIN_OFFLINE_RESERVE_GB, JELLYFIN_OFFLINE_ON_METERED.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from xml.sax.saxutils import escape
+
+MANIFEST = ".jellyfin-offline.json"
+MOVIES = "Movies"
+SHOWS = "TV Shows"
+FIELDS = "MediaSources,ProviderIds,Overview,Genres,OriginalTitle,PremiereDate,Path"
+# Jellyfin subtitle codec -> file extension Kodi reads. Image-based external
+# subtitles (PGS, VobSub) aren't handled.
+SUBTITLE_EXT = {"subrip": "srt", "srt": "srt", "ass": "ass", "ssa": "ssa", "webvtt": "vtt", "vtt": "vtt"}
+CHUNK = 1 << 20
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+class Jellyfin:
+    def __init__(self, url, api_key):
+        self.url = url.rstrip("/")
+        self.auth = (
+            'MediaBrowser Client="jellyfin-offline", Device="{}", DeviceId="jellyfin-offline-{}", '
+            'Version="1", Token="{}"'.format(os.uname().nodename, os.uname().nodename, api_key)
+        )
+
+    def open(self, path, params=None, headers=None, timeout=30):
+        url = self.url + path
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"Authorization": self.auth, **(headers or {})})
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    def get(self, path, **params):
+        with self.open(path, params) as resp:
+            return json.load(resp)
+
+
+def safe(name):
+    """A file or folder name without characters that break paths or Kodi."""
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", name or "")
+    name = re.sub(r"\s+", " ", name).strip().rstrip(".")
+    return name or "Unknown"
+
+
+def with_year(name, year):
+    name = safe(name)
+    if year and not name.endswith("({})".format(year)):
+        name = "{} ({})".format(name, year)
+    return name
+
+
+def media_source(item):
+    sources = item.get("MediaSources") or []
+    return sources[0] if sources else None
+
+
+def video_ext(item, source):
+    path = source.get("Path") or item.get("Path") or ""
+    ext = os.path.splitext(path)[1].lstrip(".").lower()
+    if not ext:
+        ext = (source.get("Container") or "mkv").split(",")[0]
+    return ext
+
+
+def uniqueids(item, default_order):
+    ids = {k.lower(): v for k, v in (item.get("ProviderIds") or {}).items() if v}
+    default = next((k for k in default_order if k in ids), None)
+    out = []
+    for kind in ("tmdb", "tvdb", "imdb"):
+        if kind in ids:
+            attr = ' default="true"' if kind == default else ""
+            out.append('  <uniqueid type="{}"{}>{}</uniqueid>'.format(kind, attr, escape(ids[kind])))
+    return out
+
+
+def nfo(root_tag, item, default_ids, extra=()):
+    lines = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', "<{}>".format(root_tag)]
+
+    def add(tag, value):
+        if value not in (None, ""):
+            lines.append("  <{0}>{1}</{0}>".format(tag, escape(str(value))))
+
+    add("title", item.get("Name"))
+    if item.get("OriginalTitle") and item.get("OriginalTitle") != item.get("Name"):
+        add("originaltitle", item.get("OriginalTitle"))
+    for tag, value in extra:
+        add(tag, value)
+    add("year", item.get("ProductionYear"))
+    add("plot", item.get("Overview"))
+    premiered = (item.get("PremiereDate") or "")[:10]
+    add("aired" if root_tag == "episodedetails" else "premiered", premiered)
+    if item.get("RunTimeTicks"):
+        add("runtime", item["RunTimeTicks"] // 600_000_000)
+    for genre in item.get("Genres") or []:
+        add("genre", genre)
+    lines += uniqueids(item, default_ids)
+    lines.append("</{}>".format(root_tag))
+    return "\n".join(lines) + "\n"
+
+
+class Sync:
+    def __init__(self, jf, root, reserve, dry=False):
+        self.jf = jf
+        self.root = root
+        self.reserve = reserve
+        # dry: only work out which paths the playlist wants, write nothing
+        self.dry = dry
+        self.desired = set()  # relative paths this run wants to exist
+        self.touched = set()  # relative paths written, found complete or started
+        self.failed = 0
+        self.series_done = set()
+        self.seasons_done = set()
+
+    # --- files -----------------------------------------------------------
+    def abspath(self, rel):
+        return os.path.join(self.root, rel)
+
+    def write_text(self, rel, text):
+        self.desired.add(rel)
+        if self.dry:
+            return
+        self.touched.add(rel)
+        path = self.abspath(rel)
+        try:
+            with open(path, encoding="utf-8") as f:
+                if f.read() == text:
+                    return
+        except OSError:
+            pass
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".part"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+
+    def download(self, rel, api_path, params=None, size=None, optional=False):
+        """Downloads to rel, resuming a .part file. Skips a complete file."""
+        self.desired.add(rel)
+        if self.dry:
+            return False
+        path = self.abspath(rel)
+        if os.path.exists(path) and (size is None or os.path.getsize(path) == size):
+            self.touched.add(rel)
+            return True
+        # Owned from now on, so a .part left behind is cleaned up with the item
+        self.touched.add(rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".part"
+        have = os.path.getsize(tmp) if os.path.exists(tmp) else 0
+        if size is not None:
+            if have > size:
+                have = 0
+            if have == size:
+                os.replace(tmp, path)
+                return True
+            free = shutil.disk_usage(self.root).free
+            if free - (size - have) < self.reserve:
+                log("SKIP {}: needs {:.1f} GB, {:.1f} GB free and {:.1f} GB kept in reserve".format(
+                    rel, (size - have) / 1e9, free / 1e9, self.reserve / 1e9))
+                self.failed += 1
+                return False
+        headers = {"Range": "bytes={}-".format(have)} if have else {}
+        try:
+            with self.jf.open(api_path, params, headers, timeout=60) as resp:
+                mode = "ab" if have and resp.status == 206 else "wb"
+                with open(tmp, mode) as f:
+                    shutil.copyfileobj(resp, f, CHUNK)
+        except urllib.error.HTTPError as e:
+            if optional and e.code == 404:
+                return False
+            log("FAIL {}: HTTP {}".format(rel, e.code))
+            self.failed += 1
+            return False
+        except OSError as e:
+            # Keeps the .part file, the next run resumes it
+            log("FAIL {}: {}".format(rel, e))
+            self.failed += 1
+            return False
+        if size is not None and os.path.getsize(tmp) != size:
+            log("FAIL {}: got {} bytes, expected {}".format(rel, os.path.getsize(tmp), size))
+            self.failed += 1
+            return False
+        os.replace(tmp, path)
+        if size is not None:
+            log("GOT  {} ({:.1f} GB)".format(rel, size / 1e9))
+        return True
+
+    def image(self, rel, item_id, kind, max_width):
+        self.download(rel, "/Items/{}/Images/{}".format(item_id, kind),
+                      {"format": "Jpg", "maxWidth": max_width}, optional=True)
+
+    def video(self, item, base):
+        """base: path without extension. Downloads the video and external subtitles."""
+        source = media_source(item)
+        if not source:
+            log("SKIP {}: no media source".format(item.get("Name")))
+            return False
+        ok = self.download(
+            "{}.{}".format(base, video_ext(item, source)),
+            "/Videos/{}/stream".format(item["Id"]),
+            {"static": "true", "mediaSourceId": source["Id"]},
+            size=source.get("Size"),
+        )
+        seen = set()
+        for stream in source.get("MediaStreams") or []:
+            if stream.get("Type") != "Subtitle" or not stream.get("IsExternal"):
+                continue
+            ext = SUBTITLE_EXT.get((stream.get("Codec") or "").lower())
+            if not ext:
+                continue
+            name = safe(stream.get("Language") or "und")
+            if stream.get("IsForced"):
+                name += ".forced"
+            if (name, ext) in seen:
+                name += ".{}".format(stream["Index"])
+            seen.add((name, ext))
+            self.download(
+                "{}.{}.{}".format(base, name, ext),
+                "/Videos/{}/{}/Subtitles/{}/Stream.{}".format(item["Id"], source["Id"], stream["Index"], ext),
+                optional=True,
+            )
+        return ok
+
+    # --- items -----------------------------------------------------------
+    def movie(self, item):
+        name = with_year(item.get("Name"), item.get("ProductionYear"))
+        base = os.path.join(MOVIES, name, name)
+        self.write_text(base + ".nfo", nfo("movie", item, ("tmdb", "imdb")))
+        self.image(base + "-poster.jpg", item["Id"], "Primary", 1000)
+        self.image(base + "-fanart.jpg", item["Id"], "Backdrop/0", 1920)
+        self.video(item, base)
+
+    def show_dir(self, series):
+        return os.path.join(SHOWS, with_year(series.get("Name"), series.get("ProductionYear")))
+
+    def episode(self, item, series):
+        show = self.show_dir(series)
+        if series["Id"] not in self.series_done:
+            self.series_done.add(series["Id"])
+            self.write_text(os.path.join(show, "tvshow.nfo"), nfo("tvshow", series, ("tvdb", "tmdb", "imdb")))
+            self.image(os.path.join(show, "poster.jpg"), series["Id"], "Primary", 1000)
+            self.image(os.path.join(show, "fanart.jpg"), series["Id"], "Backdrop/0", 1920)
+        season = item.get("ParentIndexNumber")
+        number = item.get("IndexNumber")
+        if season is None or number is None:
+            log("SKIP {} - {}: no season or episode number".format(series.get("Name"), item.get("Name")))
+            return
+        if item.get("SeasonId") and item["SeasonId"] not in self.seasons_done:
+            self.seasons_done.add(item["SeasonId"])
+            poster = "season-specials-poster.jpg" if season == 0 else "season{:02d}-poster.jpg".format(season)
+            self.image(os.path.join(show, poster), item["SeasonId"], "Primary", 1000)
+        code = "S{:02d}E{:02d}".format(season, number)
+        if item.get("IndexNumberEnd") and item["IndexNumberEnd"] > number:
+            code += "".join("E{:02d}".format(n) for n in range(number + 1, item["IndexNumberEnd"] + 1))
+        base = os.path.join(show, "Season {:02d}".format(season), "{} {}".format(safe(series.get("Name")), code))
+        extra = (("showtitle", series.get("Name")), ("season", season), ("episode", number))
+        self.write_text(base + ".nfo", nfo("episodedetails", item, ("tvdb", "tmdb", "imdb"), extra))
+        self.image(base + "-thumb.jpg", item["Id"], "Primary", 1280)
+        self.video(item, base)
+
+    def items_by_id(self, user_id, ids):
+        out = {}
+        for i in range(0, len(ids), 50):
+            res = self.jf.get("/Items", userId=user_id, ids=",".join(ids[i:i + 50]), fields=FIELDS)
+            out.update({it["Id"]: it for it in res.get("Items", [])})
+        return out
+
+    def apply(self, plan):
+        for method, args in plan:
+            try:
+                getattr(self, method)(*args)
+            except (urllib.error.URLError, OSError) as e:
+                log("FAIL {}: {}".format(args[0].get("Name"), e))
+                self.failed += 1
+            yield
+
+    def read_playlist(self, user_id, playlist_id):
+        """Returns ([(method, args)], complete): what to sync, and whether the whole playlist was read."""
+        entries = self.jf.get("/Playlists/{}/Items".format(playlist_id), userId=user_id).get("Items", [])
+        movies, episode_ids = [], []
+        for entry in entries:
+            kind = entry.get("Type")
+            if kind == "Movie":
+                movies.append(entry["Id"])
+            elif kind == "Episode":
+                episode_ids.append(entry["Id"])
+            elif kind in ("Series", "Season"):
+                params = {"userId": user_id}
+                series_id = entry["Id"]
+                if kind == "Season":
+                    series_id = entry["SeriesId"]
+                    params["seasonId"] = entry["Id"]
+                eps = self.jf.get("/Shows/{}/Episodes".format(series_id), **params).get("Items", [])
+                episode_ids += [e["Id"] for e in eps if e.get("LocationType") != "Virtual"]
+            else:
+                log("SKIP {}: {} isn't a movie or a TV show".format(entry.get("Name"), kind))
+        episode_ids = list(dict.fromkeys(episode_ids))
+        details = self.items_by_id(user_id, list(dict.fromkeys(movies + episode_ids)))
+        series_ids = list({details[e]["SeriesId"] for e in episode_ids if e in details})
+        series = self.items_by_id(user_id, series_ids)
+        # Missing details means an incomplete read: don't delete anything then
+        complete = all(i in details for i in movies + episode_ids) and all(s in series for s in series_ids)
+        plan = [("movie", (details[i],)) for i in movies if i in details]
+        plan += [("episode", (details[e], series[details[e]["SeriesId"]]))
+                 for e in episode_ids if e in details and details[e]["SeriesId"] in series]
+        log("Playlist: {} movies, {} episodes".format(len(movies), len(episode_ids)))
+        return plan, complete
+
+
+def load_manifest(root):
+    try:
+        with open(os.path.join(root, MANIFEST), encoding="utf-8") as f:
+            return set(json.load(f))
+    except (OSError, ValueError):
+        return set()
+
+
+def save_manifest(root, owned):
+    path = os.path.join(root, MANIFEST)
+    with open(path + ".part", "w", encoding="utf-8") as f:
+        json.dump(sorted(owned), f, indent=0)
+    os.replace(path + ".part", path)
+
+
+def prune(root, owned, desired):
+    """Deletes files a previous run wrote that are no longer wanted, then empty folders."""
+    removed = set()
+    for rel in sorted(owned - desired):
+        for path in (os.path.join(root, rel), os.path.join(root, rel) + ".part"):
+            try:
+                os.remove(path)
+                if not path.endswith(".part"):
+                    log("DEL  {}".format(rel))
+            except FileNotFoundError:
+                pass
+        removed.add(rel)
+    for top in (MOVIES, SHOWS):
+        for dirpath, _, _ in sorted(os.walk(os.path.join(root, top)), key=lambda w: -len(w[0])):
+            if dirpath != os.path.join(root, top):
+                try:
+                    os.rmdir(dirpath)
+                except OSError:
+                    pass
+    return removed
+
+
+def metered():
+    """True if NetworkManager says the connection is (probably) metered."""
+    try:
+        out = subprocess.run(
+            ["busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+             "org.freedesktop.NetworkManager", "Metered"],
+            capture_output=True, text=True, timeout=10, check=True).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    # NMMetered: 1 = yes, 3 = guess-yes
+    return out[-1:] in (["1"], ["3"])
+
+
+def main():
+    env = os.environ.get
+    url = env("JELLYFIN_URL", "http://jellyfin.lan:8096")
+    api_key = env("JELLYFIN_API_KEY")
+    user = env("JELLYFIN_USER")
+    playlist = env("JELLYFIN_PLAYLIST", "Offline")
+    root = env("JELLYFIN_OFFLINE_DIR", "/var/lib/jellyfin-offline")
+    reserve = float(env("JELLYFIN_OFFLINE_RESERVE_GB", "5")) * 1e9
+    if not api_key or not user:
+        log("JELLYFIN_API_KEY and JELLYFIN_USER aren't set (see /etc/my-private-os/jellyfin-offline.env)")
+        return 0
+    if env("JELLYFIN_OFFLINE_ON_METERED", "no") != "yes" and metered():
+        log("Metered connection, not syncing (set JELLYFIN_OFFLINE_ON_METERED=yes to allow it)")
+        return 0
+
+    jf = Jellyfin(url, api_key)
+    try:
+        jf.get("/System/Info/Public")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log("Jellyfin isn't reachable at {} ({}), nothing to do".format(url, e))
+        return 0
+
+    try:
+        users = [u for u in jf.get("/Users") if u.get("Name", "").lower() == user.lower()]
+        if not users:
+            log("No Jellyfin user named {}".format(user))
+            return 1
+        user_id = users[0]["Id"]
+        found = jf.get("/Items", userId=user_id, includeItemTypes="Playlist", recursive="true").get("Items", [])
+        found = [p for p in found if p.get("Name", "").lower() == playlist.lower()]
+        if not found:
+            log("{} has no playlist named {}, nothing to do".format(user, playlist))
+            return 0
+        sync = Sync(jf, root, reserve)
+        plan, complete = sync.read_playlist(user_id, found[0]["Id"])
+    except urllib.error.HTTPError as e:
+        log("Jellyfin API error: HTTP {} on {}".format(e.code, e.url))
+        return 1
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log("Lost Jellyfin while reading the playlist: {}".format(e))
+        return 1
+
+    owned = load_manifest(root)
+    # Dry pass first: deletions happen before downloads, freeing their space
+    wanted = Sync(jf, root, reserve, dry=True)
+    for _ in wanted.apply(plan):
+        pass
+    if complete:
+        owned -= prune(root, owned, wanted.desired)
+        save_manifest(root, owned)
+    else:
+        log("Some playlist items couldn't be read, not deleting anything this time")
+
+    for _ in sync.apply(plan):
+        save_manifest(root, owned | sync.touched)
+    if sync.failed:
+        log("{} files failed, the next run retries them".format(sync.failed))
+    log("Done")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

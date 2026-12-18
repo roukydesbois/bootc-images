@@ -81,6 +81,38 @@ Limitations:
 - **No hardware video decoding.** The Fedora kernel doesn't include the Raspberry Pi's H.264 and HEVC decoder drivers, so everything is decoded on the CPU. Expect 1080p H.264 to be fine and HEVC or 4K to stutter.
 - **Kodi version.** RPM Fusion's Fedora 45 ships Kodi 22.0 RC1, a release candidate, so some add-ons may not be compatible yet.
 
+### Offline videos from Jellyfin
+
+`jellyfin-offline.timer` copies everything in a Jellyfin playlist (`Offline` by default) to `/var/lib/jellyfin-offline`, so Kodi can play it without a connection. Add movies, episodes, whole seasons or whole series to the playlist from any Jellyfin client before leaving: a season or series stands for all of its episodes. Take something off the playlist and the next sync deletes it from the Pi.
+
+- It runs 5 minutes after boot, then every 30 minutes. It only does something when `http://jellyfin.lan:8096` answers (at home or over NetBird) and NetworkManager doesn't report the connection as metered (phone tethering usually is). To sync right away: `sudo systemctl start jellyfin-offline.service`. Logs: `journalctl -u jellyfin-offline`.
+- Files are laid out the way Kodi expects, with `.nfo` files and artwork next to them:
+
+  ```
+  /var/lib/jellyfin-offline/
+  ├── Movies/Title (Year)/Title (Year).mkv  (+ .nfo, -poster.jpg, -fanart.jpg, .fre.srt)
+  └── TV Shows/Show (Year)/
+      ├── tvshow.nfo, poster.jpg, fanart.jpg, season01-poster.jpg
+      └── Season 01/Show S01E01.mkv  (+ .nfo, -thumb.jpg, .fre.srt)
+  ```
+
+- The original file is copied, the same one Jellyfin plays, so check its size and format first: the Pi decodes everything on the CPU (see the limitations above). External subtitles (SRT, ASS, WebVTT) come along; embedded ones are in the video file anyway.
+- It leaves `JELLYFIN_OFFLINE_RESERVE_GB` (5 GB by default) free on the disk and skips what doesn't fit. Interrupted downloads resume at the next run.
+- Only files it downloaded itself are ever deleted, and only after the whole playlist was read.
+
+One-time setup on the Pi:
+
+1. In Jellyfin, create an API key (Dashboard > API Keys) and a playlist named `Offline`. The key has admin rights on Jellyfin, which is why the file below is readable by root only.
+2. Write the settings:
+
+   ```bash
+   sudo install -D -m 600 /usr/share/my-private-os/jellyfin-offline.env /etc/my-private-os/jellyfin-offline.env
+   sudoedit /etc/my-private-os/jellyfin-offline.env   # JELLYFIN_API_KEY and JELLYFIN_USER
+   sudo systemctl start jellyfin-offline.service
+   ```
+
+3. In Kodi, add two video sources (Videos > Files > Add videos): `/var/lib/jellyfin-offline/Movies` with content "Movies", and `/var/lib/jellyfin-offline/TV Shows` with content "TV shows". Pick the **Local information only** scraper for both, so Kodi uses the `.nfo` files and artwork and needs no internet. Turn on Settings > Media > Library > "Update library on startup", or run "Update library" after a sync. Do this in each Kodi profile you use (the `kodi.service` one and "Kodi (your user)").
+
 ## Retro gaming - RetroArch
 
 [RetroArch](https://www.retroarch.com) comes from Flathub (`org.libretro.RetroArch`), so it can download any emulator core with its built-in core downloader, including Mega Drive and N64 cores that Fedora doesn't package:

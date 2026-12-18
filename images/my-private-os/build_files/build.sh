@@ -138,6 +138,8 @@ systemctl enable caddy.service
 systemctl enable podman-auto-update.timer
 systemctl enable retroarch-install.service
 systemctl enable flatpak-system-update.timer
+# Jellyfin playlist copied for offline Kodi, see /usr/libexec/my-private-os/jellyfin-offline
+systemctl enable jellyfin-offline.timer
 
 ### Image signature check
 # bootc only accepts updates of this image signed with its cosign key

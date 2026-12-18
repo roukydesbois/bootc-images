@@ -1,0 +1,27 @@
+# Copies the items of a Jellyfin playlist to /var/lib/jellyfin-offline for
+# offline Kodi (see /usr/libexec/my-private-os/jellyfin-offline). Does nothing
+# while Jellyfin isn't reachable, on a metered connection, or before
+# /etc/my-private-os/jellyfin-offline.env exists.
+[Unit]
+Description=Sync a Jellyfin playlist for offline Kodi
+Wants=network-online.target
+After=network-online.target netbird.service
+
+[Service]
+Type=oneshot
+User=kodi
+Group=kodi
+# Readable by every Kodi: the kodi.service one and the users' own
+StateDirectory=jellyfin-offline
+StateDirectoryMode=0755
+UMask=0022
+Environment=JELLYFIN_OFFLINE_DIR=/var/lib/jellyfin-offline
+EnvironmentFile=-/etc/my-private-os/jellyfin-offline.env
+ExecStart=/usr/libexec/my-private-os/jellyfin-offline
+# Stay out of the way of Kodi playing something
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

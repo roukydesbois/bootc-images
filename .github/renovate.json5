@@ -16,6 +16,11 @@
   "automergeType": "pr",
   "automergeSchedule": ["* 8-19 * * 1-5"],
 
+  // Every PR is labelled needs-review, except those the automerge rules
+  // below label automerge, so the ones waiting for a human stand out. The
+  // rules that turn automerge back off set needs-review again.
+  "labels": ["needs-review"],
+
   // Versions pinned in shell scripts, marked with a comment line
   //   # renovate: datasource=<datasource> depName=<name>
   // right above NAME_VERSION=<version> (zellij in the servers' build.sh)
@@ -68,6 +73,7 @@
     },
     {
       "automerge": true,
+      "labels": ["automerge"],
       "matchUpdateTypes": ["pin", "pinDigest"]
     },
     {
@@ -78,6 +84,7 @@
       // release date keeps that check pending: it never automerges, but
       // you still see the PR.
       "automerge": true,
+      "labels": ["automerge"],
       "matchUpdateTypes": ["patch", "minor"],
       "minimumReleaseAge": "3 days",
       "internalChecksFilter": "none"
@@ -95,7 +102,8 @@
         "docker.io/library/postgres",
         "docker.io/netbirdio/**"
       ],
-      "automerge": false
+      "automerge": false,
+      "labels": ["needs-review"]
     },
     {
       // Postgres is only Keycloak's database here, and Keycloak 26.8
@@ -131,6 +139,7 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["docker.io/dxflrs/garage"],
       "automerge": false,
+      "labels": ["needs-review"],
       "prBodyNotes": ["⚠️ **One-way upgrade.** Garage migrates its metadata: after the NAS has run this version, a `bootc rollback` won't bring the old Garage back (`garage-version-guard` skips it with an alert). Read the release notes and make sure the night's `garage` backup succeeded before merging."]
     },
     {

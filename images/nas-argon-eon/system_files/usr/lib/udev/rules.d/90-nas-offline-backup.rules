@@ -1,0 +1,5 @@
+# Offline backup drives (README, "Offline copy"): a USB drive whose LUKS2
+# header is labelled offline-backup-<n> starts nas-offline-backup@<label>
+# when it's plugged in. Any number of drives can rotate; each holds its own
+# borg repository. A drive without that label is left alone.
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="crypto_LUKS", ENV{ID_FS_LABEL}=="offline-backup-?*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nas-offline-backup@$env{ID_FS_LABEL}.service"

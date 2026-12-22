@@ -1,0 +1,23 @@
+# Copy of the borgmatic jobs to an offline USB drive, started by udev when a
+# drive labelled offline-backup-<n> is plugged in (90-nas-offline-backup.rules).
+# Same jobs, sources and retention as the nightly BorgBase run, to a borg
+# repository on the drive; ntfy says when it can be unplugged.
+[Unit]
+Description=Offline backup to USB drive %i (borgmatic, /etc/borgmatic.d)
+OnFailure=bootc-images-notify-failure@%n.service
+RequiresMountsFor=/export/thomelab-dynamic-1tb-ssd /export/thomelab-dynamic-2tb-ssd /export/thomelab-dynamic-4tb-hdd /var/srv/ssd1tb /var/srv/hdd4tb
+# The drive's LUKS key and the borg passphrase are host-local
+# (/etc/nas-argon-eon/README)
+ConditionPathExists=/etc/nas-argon-eon/offline-backup.key
+
+[Service]
+Type=oneshot
+# The jobs' configs interpolate BORGBASE_REPO even though this run replaces
+# the repository list
+EnvironmentFile=/etc/nas-argon-eon/borg.env
+ExecStart=/usr/libexec/nas-argon-eon/offline-backup %i
+# The first copy (~520 GB over USB) takes hours
+TimeoutStartSec=infinity
+Nice=19
+IOSchedulingClass=idle
+LogRateLimitIntervalSec=0

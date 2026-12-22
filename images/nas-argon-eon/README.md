@@ -126,6 +126,42 @@ Daily at 03:30 (`nas-backup.timer`; after a missed run, at the next boot once ch
   sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/nas-argon-eon/borg.env borgmatic compact -c /etc/borgmatic.d/garage.yaml
   ```
 - The repository URL, passphrase and SSH key live on the machine, in `/etc/nas-argon-eon/` (see its README).
+
+### Offline copy (USB drives)
+
+The third copy of the backups, offline: a USB drive plugged into evora from time to time, then unplugged and put away. Several drives can rotate (`offline-backup-1`, `offline-backup-2`, …); each holds its own borg repository with the same jobs and retention as BorgBase (about 520 GB in December 2026, so a 1 TB drive leaves room to grow).
+
+- **Plugging a drive starts the copy.** udev sees a LUKS2 header labelled `offline-backup-<n>` (`90-nas-offline-backup.rules`) and starts `nas-offline-backup@offline-backup-<n>.service`, which runs `offline-backup`: unlock the drive with `/etc/nas-argon-eon/offline-backup.key`, mount it, run every job in `/etc/borgmatic.d/` against `borg/` on the drive (`borgmatic --repositories`), lock the drive again. ntfy then says **"Offline backup done: you can unplug it"**; a failure sends the usual alert.
+- The first run on a drive creates the repository (same passphrase as BorgBase) and copies everything: several hours. Later runs only add what changed.
+- One run at a time: the nightly BorgBase run and an offline run take the same lock (`/run/nas-backup.lock`), so the second one waits.
+- Each successful run writes `nas_offline_backup_last_success_timestamp_seconds{drive="offline-backup-<n>"}` (textfile collector), for thomelab's `NasOfflineBackupStale` alert.
+- Prefer a drive with its own power supply: the Pi's USB ports have a small power budget, and the Argon EON's USB-SATA bridge has already reset under load (see Metrics).
+
+**Preparing a drive** (wipes it). The key, once for all drives:
+
+```bash
+sudo sh -c 'umask 077; head -c 64 /dev/urandom > /etc/nas-argon-eon/offline-backup.key'
+sudo base64 -w0 /etc/nas-argon-eon/offline-backup.key   # into the password manager
+```
+
+Then for each drive, plugged in. Find it by its `usb` transport, model and serial, and use its `/dev/disk/by-id/usb-…` name, never `/dev/sdX` (the data disks are USB too):
+
+```bash
+lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,FSTYPE,LABEL
+ls -l /dev/disk/by-id/ | grep usb
+DEV=/dev/disk/by-id/usb-<model>_<serial>-0:0
+LABEL=offline-backup-1
+sudo wipefs -a "$DEV"
+sudo cryptsetup luksFormat --type luks2 --label "$LABEL" --key-file /etc/nas-argon-eon/offline-backup.key "$DEV"
+sudo cryptsetup luksAddKey --key-file /etc/nas-argon-eon/offline-backup.key "$DEV"   # fallback passphrase, keep it in the password manager
+sudo cryptsetup open --key-file /etc/nas-argon-eon/offline-backup.key "$DEV" offline-setup
+sudo mkfs.ext4 -m 0 -L "$LABEL" /dev/mapper/offline-setup
+sudo cryptsetup close offline-setup
+```
+
+Unplug it and plug it back in: the first copy starts. Follow it with `journalctl -fu nas-offline-backup@offline-backup-1`.
+
+**Restoring from a drive:** on any Linux machine with borg, `cryptsetup open` it (key file or passphrase), mount it, then `borg list <mount>/borg` with the BorgBase passphrase. On evora, borgmatic works too: `borgmatic list --repositories "[{path: <mount>/borg, label: offline}]"`.
 - **New SD card.** The `system` job holds what isn't in the image. Install the image as usual (see [Installation](#installation)), put back the borg secrets from the password manager, then restore with `borgmatic extract --archive latest -c /etc/borgmatic.d/system.yaml --path etc/exports.d --path etc/nas-argon-eon ...`. Start from `etc-config-diff.txt` (in `/var/lib/nas-argon-eon/system-backup/`) to see which files were set up by hand. Don't restore all of `/etc` over a different image version.
 - **Damaged LUKS header.** `cryptsetup luksHeaderRestore <device> --header-backup-file luks-header-<disk>.img`. The headers keep the Tang bindings and the passphrase slot as they were at backup time.
 

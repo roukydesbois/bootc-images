@@ -63,6 +63,10 @@ podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/system-backup-prepar
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/tang-check
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/garage-buckets-prepare
 podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/garage-meta-snapshot
+podman run --rm "$image" bash -n /usr/libexec/nas-argon-eon/offline-backup
+# The offline drives' udev rule parses, and the nightly run shares their lock
+podman run --rm "$image" udevadm verify /usr/lib/udev/rules.d/90-nas-offline-backup.rules
+podman run --rm "$image" grep -q '^ExecStart=/usr/bin/flock /run/nas-backup.lock ' /usr/lib/systemd/system/nas-backup.service
 podman run --rm "$image" python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' /usr/libexec/nas-argon-eon/karakeep-video-excludes
 podman run --rm "$image" rclone version >/dev/null
 podman run --rm -e BORGBASE_REPO=ssh://test@example.invalid/./repo "$image" \

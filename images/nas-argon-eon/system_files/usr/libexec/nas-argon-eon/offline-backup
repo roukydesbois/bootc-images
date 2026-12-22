@@ -1,0 +1,79 @@
+#!/bin/bash
+# Run by nas-offline-backup@<label>.service when an offline backup drive is
+# plugged in: unlock it, run every borgmatic job against the borg repository
+# on it, lock it again and say on ntfy that it can be unplugged.
+#
+# The drive: LUKS2 labelled offline-backup-<n>, unlocked with
+# /etc/nas-argon-eon/offline-backup.key (a passphrase slot is the fallback),
+# ext4 inside, the repository in borg/. Created by the README's "Offline copy"
+# steps. The repository is created here on the drive's first run, with the
+# same passphrase as BorgBase's.
+set -euo pipefail
+
+label=$1
+case $label in
+offline-backup-?*) ;;
+*) echo "not an offline backup label: $label" >&2; exit 1 ;;
+esac
+
+dev=/dev/disk/by-label/$label
+key=/etc/nas-argon-eon/offline-backup.key
+name=$label
+mnt=/run/nas-offline-backup/$label
+repo=$mnt/borg
+notify=${NOTIFY:-/usr/libexec/bootc-images/notify}
+textfile=/var/lib/node-exporter/textfile
+
+cleanup() {
+	if mountpoint -q "$mnt"; then
+		sync
+		umount "$mnt" || echo "couldn't unmount $mnt" >&2
+	fi
+	if [ -e "/dev/mapper/$name" ]; then
+		cryptsetup close "$name" || echo "couldn't lock $name" >&2
+	fi
+	rmdir "$mnt" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# One borgmatic run at a time: the nightly BorgBase run takes the same lock
+# (nas-backup.service), so plugging the drive at 03:30 waits for it
+exec 9>/run/nas-backup.lock
+echo "Waiting for any other backup run to finish"
+flock 9
+
+cryptsetup open --key-file "$key" "$dev" "$name"
+mkdir -p "$mnt"
+mount -o noatime "/dev/mapper/$name" "$mnt"
+
+override="[{path: $repo, label: offline}]"
+if [ ! -e "$repo/config" ]; then
+	echo "First run on $label: creating the borg repository"
+	mkdir -p "$repo"
+	# One job is enough: all jobs share this repository
+	borgmatic repo-create --verbosity 1 --encryption repokey-blake2 \
+		-c /etc/borgmatic.d/system.yaml --repositories "$override"
+fi
+
+start=$(date +%s)
+# create, prune, compact and the checks, for each job (their own sources,
+# snapshots, hooks and retention), but to the drive instead of BorgBase
+borgmatic --verbosity 1 --stats --repositories "$override"
+
+used=$(df -h --output=used,size "$mnt" | tail -n 1 | awk '{print $1 " of " $2}')
+minutes=$(( ($(date +%s) - start) / 60 ))
+
+# Only after a successful run: the time, per drive, for thomelab's
+# NasOfflineBackupStale alert. Written aside then renamed.
+{
+	echo "# HELP nas_offline_backup_last_success_timestamp_seconds End of the last successful backup to an offline drive."
+	echo "# TYPE nas_offline_backup_last_success_timestamp_seconds gauge"
+	echo "nas_offline_backup_last_success_timestamp_seconds{drive=\"$label\"} $(date +%s)"
+} >"$textfile/nas_offline_backup_$label.prom.tmp"
+mv -f "$textfile/nas_offline_backup_$label.prom.tmp" "$textfile/nas_offline_backup_$label.prom"
+
+cleanup
+trap - EXIT
+"$notify" "Offline backup done: $label" \
+	"All jobs copied in ${minutes} min, ${used} used on the drive. It's locked: you can unplug it." \
+	default floppy_disk,white_check_mark

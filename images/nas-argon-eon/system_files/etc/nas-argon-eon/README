@@ -19,6 +19,11 @@ Backups (nas-backup.timer, borgmatic with /etc/borgmatic.d) need, all mode 0600:
 
 Test with: sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/nas-argon-eon/borg.env borgmatic list --last 3
 
+Offline backup drives (README.md, "Offline copy") need, mode 0600:
+
+/etc/nas-argon-eon/offline-backup.key   64 random bytes, the LUKS key of every offline drive
+                                         (keep a base64 copy in the password manager)
+
 The garage-buckets job (off-site copy of the cnpg-thomelab and openbao-snapshots
 buckets) also needs, mode 0600, the read-only Garage key that thomelab-ops
 tofu/garage writes to OpenBao nas/garage-backup-copy:

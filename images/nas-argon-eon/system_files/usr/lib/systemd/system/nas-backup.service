@@ -10,7 +10,9 @@ Type=oneshot
 # BORGBASE_REPO, host-local (see /etc/nas-argon-eon/README)
 EnvironmentFile=/etc/nas-argon-eon/borg.env
 # create, prune, compact (frees the pruned space) and the checks, for each job
-ExecStart=/usr/bin/borgmatic --verbosity 1 --stats
+# One borgmatic run at a time: an offline drive plugged in meanwhile
+# (nas-offline-backup@.service) takes the same lock and waits
+ExecStart=/usr/bin/flock /run/nas-backup.lock /usr/bin/borgmatic --verbosity 1 --stats
 # Only after a successful run: the time, for thomelab's NasBackupStale alert
 ExecStartPost=/usr/libexec/nas-argon-eon/backup-success-metric
 Nice=19

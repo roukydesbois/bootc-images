@@ -1,0 +1,41 @@
+# Desktop in the browser (linuxserver/webtop, XFCE on Debian, streamed with
+# Selkies). HTTPS on :3001 with a self-signed certificate: on the hotspot
+# (https://desktop.lan:3001), and behind the NetBird reverse proxy, which
+# serves https://desktop.thomelab.net (personal-ops tofu/netbird).
+# The basic auth password comes from /etc/webtop/webtop.env on the Pi
+# (PASSWORD=..., written by `set-desktop-password webtop`). The service
+# doesn't start until it's set: the open hotspot can reach this port, and the
+# desktop's terminal has passwordless sudo inside the container.
+[Unit]
+Description=Desktop in the browser (webtop)
+Wants=network-online.target
+After=network-online.target
+ConditionFileNotEmpty=/etc/webtop/webtop.env
+
+[Container]
+Image=lscr.io/linuxserver/webtop:debian-xfce@sha256:d4b36ba29240d24191821d9a45adb44dbed7a6130df3c7a599b38c729adb07a5
+# podman-auto-update.timer pulls new debian-xfce images
+AutoUpdate=registry
+# Only the HTTPS port: browsers only stream video in a secure context, and
+# the HTTP port (3000) is meant for a proxy on the same host
+PublishPort=3001:3001
+# Root in the container (s6 init) is an unprivileged user on the host, in its
+# own range (Ergo uses the one below)
+UIDMap=0:2147549183:65536
+GIDMap=0:2147549183:65536
+Volume=/var/lib/webtop:/config:Z,U
+ShmSize=1g
+PodmanArgs=--memory=3g
+Environment=PUID=1000 PGID=1000 CUSTOM_USER=desktop
+# No Docker in Docker (it would need --privileged)
+Environment=START_DOCKER=false
+EnvironmentFile=/etc/webtop/webtop.env
+
+[Service]
+# The first start pulls about 0.8 GB
+TimeoutStartSec=1800
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

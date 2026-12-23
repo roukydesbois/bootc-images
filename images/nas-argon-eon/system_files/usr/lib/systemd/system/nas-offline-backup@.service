@@ -18,6 +18,11 @@ EnvironmentFile=/etc/nas-argon-eon/borg.env
 ExecStart=/usr/libexec/nas-argon-eon/offline-backup %i
 # The first copy (~520 GB over USB) takes hours
 TimeoutStartSec=infinity
+# systemctl stop is a clean stop (README, "Stopping a copy"): the script
+# unmounts and locks the drive, then exits 143. Room for borg to stop and for
+# the ntfy message (retried for up to ~10 minutes).
+SuccessExitStatus=143
+TimeoutStopSec=15min
 Nice=19
 IOSchedulingClass=idle
 LogRateLimitIntervalSec=0

@@ -34,7 +34,21 @@ cleanup() {
 	fi
 	rmdir "$mnt" 2>/dev/null || true
 }
-trap cleanup EXIT
+stopped=
+on_exit() {
+	cleanup
+	if [ -n "$stopped" ]; then
+		"$notify" "Offline backup stopped: $label" \
+			"Stopped on request. The drive is locked: you can unplug it. The next copy resumes from borg's last checkpoint." \
+			default floppy_disk,stop_sign || true
+	fi
+}
+trap on_exit EXIT
+# systemctl stop (README, "Stopping a copy"): systemd sends SIGTERM to
+# borgmatic and borg too; once they've stopped, exit through on_exit so the
+# drive is unmounted and locked before anyone unplugs it. 143 is a clean
+# stop for the unit (SuccessExitStatus), not a failure alert.
+trap 'stopped=1; exit 143' TERM INT
 
 # One borgmatic run at a time: the nightly BorgBase run takes the same lock
 # (nas-backup.service), so plugging the drive at 03:30 waits for it
@@ -43,6 +57,17 @@ echo "Waiting for any other backup run to finish"
 flock 9
 
 cryptsetup open --key-file "$key" "$dev" "$name"
+
+# A drive pulled out mid-copy (2026-12-22) leaves ext4 with an aborted
+# journal. -p replays it and fixes what's safe to fix on its own (exit 1);
+# 4 and up means it needs a person: stop here rather than write to it.
+rc=0
+e2fsck -p "/dev/mapper/$name" || rc=$?
+if [ "$rc" -ge 4 ]; then
+	echo "e2fsck -p couldn't repair $label (exit $rc): run e2fsck by hand (README, \"Offline copy\")" >&2
+	exit 1
+fi
+
 mkdir -p "$mnt"
 mount -o noatime "/dev/mapper/$name" "$mnt"
 
@@ -72,8 +97,8 @@ minutes=$(( ($(date +%s) - start) / 60 ))
 } >"$textfile/nas_offline_backup_$label.prom.tmp"
 mv -f "$textfile/nas_offline_backup_$label.prom.tmp" "$textfile/nas_offline_backup_$label.prom"
 
+trap - EXIT TERM INT
 cleanup
-trap - EXIT
 "$notify" "Offline backup done: $label" \
 	"All jobs copied in ${minutes} min, ${used} used on the drive. It's locked: you can unplug it." \
 	default floppy_disk,white_check_mark

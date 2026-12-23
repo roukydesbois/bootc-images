@@ -161,6 +161,14 @@ sudo cryptsetup close offline-setup
 
 Unplug it and plug it back in: the first copy starts. Follow it with `journalctl -fu nas-offline-backup@offline-backup-1`.
 
+**Stopping a copy.** Don't unplug a drive while it's being written: on 2026-12-22 that aborted its ext4 journal and turned the copy into a failure alert. Stop it instead, wait for the ntfy message "Offline backup stopped", then unplug:
+
+```bash
+sudo systemctl stop nas-offline-backup@offline-backup-1
+```
+
+The next plug-in resumes from borg's last checkpoint (every 2 minutes). Each run starts with `e2fsck -p`, which replays and repairs the drive's filesystem after an unclean unplug. If it can't repair it alone, the run fails before writing anything; then, with the drive plugged in: `sudo cryptsetup open --key-file /etc/nas-argon-eon/offline-backup.key /dev/disk/by-label/offline-backup-1 offline-fsck && sudo e2fsck -f /dev/mapper/offline-fsck; sudo cryptsetup close offline-fsck`.
+
 **Restoring from a drive:** on any Linux machine with borg, `cryptsetup open` it (key file or passphrase), mount it, then `borg list <mount>/borg` with the BorgBase passphrase. On evora, borgmatic works too: `borgmatic list --repositories "[{path: <mount>/borg, label: offline}]"`.
 - **New SD card.** The `system` job holds what isn't in the image. Install the image as usual (see [Installation](#installation)), put back the borg secrets from the password manager, then restore with `borgmatic extract --archive latest -c /etc/borgmatic.d/system.yaml --path etc/exports.d --path etc/nas-argon-eon ...`. Start from `etc-config-diff.txt` (in `/var/lib/nas-argon-eon/system-backup/`) to see which files were set up by hand. Don't restore all of `/etc` over a different image version.
 - **Damaged LUKS header.** `cryptsetup luksHeaderRestore <device> --header-backup-file luks-header-<disk>.img`. The headers keep the Tang bindings and the passphrase slot as they were at backup time.

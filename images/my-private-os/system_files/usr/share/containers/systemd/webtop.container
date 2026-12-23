@@ -6,6 +6,8 @@
 # (PASSWORD=..., written by `set-desktop-password webtop`). The service
 # doesn't start until it's set: the open hotspot can reach this port, and the
 # desktop's terminal has passwordless sudo inside the container.
+# Packages installed with apt are gone at the next start: list them in
+# /usr/share/my-private-os/webtop/packages.env instead.
 [Unit]
 Description=Desktop in the browser (webtop)
 Wants=network-online.target
@@ -29,10 +31,16 @@ PodmanArgs=--memory=3g
 Environment=PUID=1000 PGID=1000 CUSTOM_USER=desktop
 # No Docker in Docker (it would need --privileged)
 Environment=START_DOCKER=false
+# The image's package list first: the Pi's env file comes later, so its
+# INSTALL_PACKAGES (if any) wins
+EnvironmentFile=/usr/share/my-private-os/webtop/packages.env
 EnvironmentFile=/etc/webtop/webtop.env
 
 [Service]
-# The first start pulls about 0.8 GB
+# The env file can hold other lines (INSTALL_PACKAGES): check the password
+# itself
+ExecStartPre=/usr/bin/grep -q ^PASSWORD=. /etc/webtop/webtop.env
+# The first start pulls about 0.8 GB, every start installs the packages
 TimeoutStartSec=1800
 Restart=on-failure
 RestartSec=60

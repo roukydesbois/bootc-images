@@ -134,6 +134,16 @@ grep -q pam_gnome_keyring "$greetd_pam"
 systemctl --global enable systemd-tmpfiles-setup.service
 systemctl --global is-enabled systemd-tmpfiles-setup.service
 # IRC: ergo.service is generated from its quadlet, enabled by its [Install]
+# Browser desktops: webtop.service is enabled by its [Install] too,
+# kali-desktop.service is started on demand. Fail the build if quadlet can't
+# turn a .container file into a service (unknown key, typo).
+quadlet_out=$(/usr/libexec/podman/quadlet -dryrun 2>&1)
+for unit in ergo webtop kali-desktop; do
+	grep -q -- "---$unit.service---" <<<"$quadlet_out" || {
+		echo "$quadlet_out" >&2
+		exit 1
+	}
+done
 systemctl enable caddy.service
 systemctl enable podman-auto-update.timer
 systemctl enable retroarch-install.service

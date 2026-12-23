@@ -1,0 +1,31 @@
+# Kali Linux desktop in the browser (kasmweb/kali-rolling-desktop, KasmVNC),
+# started on demand: no [Install] section, start and stop it from Cockpit
+# (Services) or with `systemctl start kali-desktop`. HTTPS on :6901 with a
+# self-signed certificate: on the hotspot (https://kali.lan:6901), and behind
+# the NetBird reverse proxy, which serves https://kali.thomelab.net
+# (personal-ops tofu/netbird). User kasm_user, password VNC_PW from
+# /etc/kali-desktop/kali-desktop.env (written by `set-desktop-password kali`).
+# Only the home folder (/var/lib/kali-desktop) survives a restart: every start
+# creates a new container from the image, so tools installed with apt are gone.
+[Unit]
+Description=Kali Linux desktop in the browser (on demand)
+Wants=network-online.target
+After=network-online.target
+ConditionFileNotEmpty=/etc/kali-desktop/kali-desktop.env
+
+[Container]
+# No AutoUpdate: podman-auto-update only updates running containers. Renovate
+# bumps the digest, so a new image comes with an OS update.
+Image=docker.io/kasmweb/kali-rolling-desktop:1.18.0-rolling-weekly@sha256:c2d666fedba7fbf127e2477c7440e24cad503d23aead88a50b6664288f0b2818
+PublishPort=6901:6901
+# The image runs as UID 1000. Its own host range, above webtop's
+UIDMap=0:2147614719:65536
+GIDMap=0:2147614719:65536
+Volume=/var/lib/kali-desktop:/home/kasm-user:Z,U
+ShmSize=512m
+PodmanArgs=--memory=3g
+EnvironmentFile=/etc/kali-desktop/kali-desktop.env
+
+[Service]
+# The first start pulls about 3.5 GB (about 10 GB on disk)
+TimeoutStartSec=1800

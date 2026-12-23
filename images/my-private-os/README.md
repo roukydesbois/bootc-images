@@ -254,6 +254,35 @@ Nobody can register an account themselves. You create accounts as the IRC operat
 
 The account then logs in from anywhere with SASL (gamja asks for a password when connecting). To administer the server from https://irc.thomelab.net, log in with your own account, then `/OPER admin <operator password>`. Logs: `journalctl -u ergo -u caddy`.
 
+## Desktops in the browser: webtop and Kali
+
+Two desktops run in containers and stream to a browser. Neither one touches the Pi's own niri desktop.
+
+| | webtop | Kali |
+|---|---|---|
+| Image | [linuxserver/webtop](https://docs.linuxserver.io/images/docker-webtop/) `debian-xfce` (XFCE on Debian, Selkies streaming) | [kasmweb/kali-rolling-desktop](https://hub.docker.com/r/kasmweb/kali-rolling-desktop) (XFCE on Kali, KasmVNC) |
+| Service | `webtop.service`, always on, updated by `podman-auto-update.timer` | `kali-desktop.service`, **on demand**: start and stop it from Cockpit (Services) or with `sudo systemctl start kali-desktop` |
+| From the internet | https://desktop.thomelab.net (NetBird SSO, then the password) | https://kali.thomelab.net (NetBird SSO, then the password) |
+| From the hotspot | https://desktop.lan:3001 | https://kali.lan:6901 |
+| Login | user `desktop` | user `kasm_user` |
+| Kept across restarts | the home folder, `/var/lib/webtop` | the home folder, `/var/lib/kali-desktop` |
+| Memory limit | 3 GB | 3 GB |
+
+Set each password once on the Pi. It stays in `/etc/webtop/webtop.env` and `/etc/kali-desktop/kali-desktop.env`, outside this public repo. Until it's set, the service doesn't start: the open hotspot can reach both ports, and both desktops have passwordless `sudo` inside their container.
+
+```bash
+set-desktop-password webtop
+set-desktop-password kali
+```
+
+Things to know:
+
+- **Certificates.** On the hotspot, both use a self-signed certificate, so the browser shows a warning the first time. Plain HTTP doesn't work: browsers only decode the video stream on HTTPS pages.
+- **Kali starts fresh every time.** Each start creates a new container from the image, so tools installed with `apt` are gone after a restart, and only the home folder stays. The image is large: about 3.5 GB to download on the first start, about 10 GB on disk.
+- **Performance.** The Pi encodes the video on its CPU. Terminals, a browser and Burp are fine; videos and fast scrolling are choppy, and a busy desktop slows Kodi down. Lower the resolution or the frame rate in the desktop's sidebar if it lags.
+- **Kasm features.** Audio, uploads and downloads in the Kali desktop only work under Kasm Workspaces, not in this standalone container.
+- Logs: `journalctl -u webtop -u kali-desktop`.
+
 ## "Manual" setup
 
 ### systemd-homed

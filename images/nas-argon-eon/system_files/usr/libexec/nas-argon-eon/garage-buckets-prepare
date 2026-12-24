@@ -11,7 +11,7 @@ env=/etc/nas-argon-eon/garage-backup-copy.env
 out=/var/srv/hdd4tb/garage-buckets-copy
 # Only the CNPG clusters worth an off-site copy (#161): the Matrix (ess) and
 # litellm databases can be recreated and stay NAS-only.
-cnpg_clusters=(nextcloud-pg paperless-pg immich-database)
+cnpg_clusters=(nextcloud-pg paperless-pg immich-database mealie-pg)
 
 if [[ ! -r $env ]]; then
     echo "garage-buckets: $env missing, skipping this job (see /etc/nas-argon-eon/README)" >&2

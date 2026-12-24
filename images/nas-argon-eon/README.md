@@ -109,7 +109,7 @@ Daily at 03:30 (`nas-backup.timer`; after a missed run, at the next boot once ch
 | `paperless` | Paperless media | |
 | `cryptpad-files` | CryptPad blobs | |
 | `garage` | Garage config, node key and layout, and a fresh snapshot of its metadata database (`garage-meta-snapshot` copies it to `compose-data/garage/meta-backup`) | the live database (`meta/db.lmdb`: 7 GB that never deduplicated, against ~0.5 GB for a compacted snapshot) and Garage's own snapshots (`meta/snapshots`) |
-| `garage-buckets` | the Nextcloud, Paperless and Immich CNPG backups (`cnpg-thomelab/<cluster>`) and the `openbao-snapshots` bucket, mirrored first by `garage-buckets-prepare` (rclone, read-only key, host-local `/etc/nas-argon-eon/garage-backup-copy.env`): the only other copy of them | the other CNPG clusters (Matrix, litellm: can be recreated) and buckets (Longhorn/Velero backups: too big for the plan) |
+| `garage-buckets` | the Nextcloud, Paperless, Immich and Mealie CNPG backups (`cnpg-thomelab/<cluster>`) and the `openbao-snapshots` bucket, mirrored first by `garage-buckets-prepare` (rclone, read-only key, host-local `/etc/nas-argon-eon/garage-backup-copy.env`): the only other copy of them | the other CNPG clusters (Matrix, litellm: can be recreated) and buckets (Longhorn/Velero backups: too big for the plan) |
 | `karakeep-assets` | Karakeep assets (page archives, screenshots, images) | videos, listed by `karakeep-video-excludes` from each asset's `metadata.json`. No btrfs snapshot for this job: the generated excludes wouldn't match snapshot paths |
 | `system` | `/etc`, `/var/lib/netbird`, and from `system-backup-prepare`: each data disk's LUKS header, the `/etc` files changed from the image (`ostree admin config-diff`), `bootc status` | `/var/home` |
 

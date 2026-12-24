@@ -2,7 +2,7 @@
 # the 4 TB HDD is the only copy of every CNPG base backup + WAL
 # (cnpg-thomelab) and OpenBao Raft snapshot (openbao-snapshots); the `garage`
 # job takes only Garage's config and metadata. garage-buckets-prepare syncs
-# the Nextcloud, Paperless and Immich CNPG backups and the OpenBao snapshots
+# the Nextcloud, Paperless, Immich and Mealie CNPG backups and the OpenBao snapshots
 # into a local directory with a read-only key, then this job archives that
 # directory. The Matrix and litellm databases can be recreated (#161), and
 # Longhorn/Velero backups are too big for the BorgBase plan: both stay on

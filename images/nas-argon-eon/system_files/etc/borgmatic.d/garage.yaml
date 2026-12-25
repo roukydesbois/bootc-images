@@ -28,7 +28,9 @@ keep_weekly: 4
 keep_monthly: 3
 compression: lz4
 archive_name_format: "garage-{now:%Y-%m-%d_%H-%M-%S}"
-match_archives: "sh:garage-*"
+# "garage-2*" (the year), not "garage-*": that also matches garage-buckets-*, and
+# this job's prune then deletes that job's archives and checkpoints (#258)
+match_archives: "sh:garage-2*"
 # A fresh snapshot of Garage's metadata database, copied to
 # compose-data/garage/meta-backup, replaces the live LMDB database in the
 # archive (#225): the live file (7 GB) never deduplicated, ~3.8 GB of new data

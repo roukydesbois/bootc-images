@@ -15,7 +15,7 @@ After=network-online.target
 ConditionFileNotEmpty=/etc/webtop/webtop.env
 
 [Container]
-Image=lscr.io/linuxserver/webtop:debian-xfce@sha256:d4b36ba29240d24191821d9a45adb44dbed7a6130df3c7a599b38c729adb07a5
+Image=lscr.io/linuxserver/webtop:debian-xfce@sha256:b6bbb5ac31a6d88a6508a84646e01f35d0f6a927df378f4f80812eccb2712c99
 # podman-auto-update.timer pulls new debian-xfce images
 AutoUpdate=registry
 # Only the HTTPS port: browsers only stream video in a secure context, and

@@ -25,7 +25,11 @@ PublishPort=3001:3001
 # own range (Ergo uses the one below)
 UIDMap=0:2147549183:65536
 GIDMap=0:2147549183:65536
-Volume=/var/lib/webtop:/config:Z,U
+# No U option: it would chown the whole volume to the container's root at
+# every start (the image starts as root), and selkies, running as abc, then
+# can't use its runtime dir /config/.XDG (#271). tmpfiles gives
+# /var/lib/webtop to abc's host UID instead, see ExecStartPre below.
+Volume=/var/lib/webtop:/config:Z
 ShmSize=1g
 PodmanArgs=--memory=3g
 Environment=PUID=1000 PGID=1000 CUSTOM_USER=desktop
@@ -40,6 +44,10 @@ EnvironmentFile=/etc/webtop/webtop.env
 # The env file can hold other lines (INSTALL_PACKAGES): check the password
 # itself
 ExecStartPre=/usr/bin/grep -q ^PASSWORD=. /etc/webtop/webtop.env
+# abc (PUID 1000) is host UID 2147549183 + 1000 through UIDMap. Files the
+# container's root (host 2147549183) left in abc's home go back to abc: the
+# repair for #271, and a safety net if root writes there again.
+ExecStartPre=/usr/bin/find /var/lib/webtop -xdev -uid 2147549183 -exec chown -h 2147550183:2147550183 {} +
 # The first start pulls about 0.8 GB, every start installs the packages
 TimeoutStartSec=1800
 Restart=on-failure

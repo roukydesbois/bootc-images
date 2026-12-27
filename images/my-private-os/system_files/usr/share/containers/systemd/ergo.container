@@ -7,7 +7,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Container]
-Image=ghcr.io/ergochat/ergo:stable@sha256:72db5b93b437ea0512fb79d9d4d035f0916ccba07ed736dec19e8d5b5a73f972
+Image=ghcr.io/ergochat/ergo:stable@sha256:ba028fd7a0c773499812223f0a6e6aa1c9a60f4d0a5b794c0c6b7fa3e0e632e5
 # podman-auto-update.timer pulls new :stable images
 AutoUpdate=registry
 # :6667 for IRC clients, 127.0.0.1:8097 for the WebSocket behind Caddy

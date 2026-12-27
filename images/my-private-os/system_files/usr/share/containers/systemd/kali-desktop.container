@@ -25,6 +25,11 @@ Volume=/var/lib/kali-desktop:/home/kasm-user:Z,U
 ShmSize=512m
 PodmanArgs=--memory=3g
 EnvironmentFile=/etc/kali-desktop/kali-desktop.env
+# GTK loads icons and images through glycin, which runs its loaders in a
+# bwrap sandbox. That sandbox can't start in this container, and GTK then
+# aborts: no XFCE panel, no icons, no wallpaper (#266). The container stays
+# the isolation boundary. Needs glycin >= 2.2.
+Environment=GLYCIN_DISABLE_SANDBOX=i-know-the-risks
 
 [Service]
 # The first start pulls about 3.5 GB (about 10 GB on disk)

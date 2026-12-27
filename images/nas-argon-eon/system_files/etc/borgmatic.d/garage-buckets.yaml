@@ -20,6 +20,9 @@ retry_wait: 60
 # the retry reuses the chunks already sent instead of uploading them all again.
 # Prune drops a checkpoint once a complete archive follows it
 checkpoint_interval: 120
+# In kiB/s: about 25 Mbit/s, against 45-105 uncapped. A test: do slower uploads
+# stop BorgBase's connection resets (#269)? A 3 GB night takes ~17 minutes
+upload_rate_limit: 3000
 borg_exit_codes:
   - code: 107
     treat_as: error

@@ -209,6 +209,7 @@ fi
 podman run -d --pod cs-test --name cs-crowdsec -e DISABLE_AGENT=true -e DISABLE_ONLINE_API=true \
     -e BOUNCER_KEY_traefik=ci-test-key --tmpfs /var/lib/crowdsec/data \
     -v "$cs_dir/crowdsec/netbird-operator-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/public-node-netbird-operator-whitelist.yaml:ro,Z" \
+    -v "$cs_dir/crowdsec/terraform-keycloak-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/public-node-terraform-keycloak-whitelist.yaml:ro,Z" \
     "$crowdsec_image" >/dev/null
 ok=
 for _ in $(seq 1 60); do
@@ -235,6 +236,19 @@ grep -q 'public-node/netbird-operator-whitelist' <<<"$cs_out" && grep -qi 'white
     || { echo "$cs_out" | tail -n 30 >&2; cs_fail "the operator's API read isn't whitelisted"; }
 cs_out=$(cs_wl "curl/8.0")
 if grep -qi 'whitelisted' <<<"$cs_out"; then echo "$cs_out" | tail -n 30 >&2; cs_fail "an API read from another user agent got whitelisted"; fi
+# Same for tofu's reads of the Keycloak admin API (#274): only from its user
+# agent, and only when they succeed
+cs_api=${cs_api//netbird.thomelab.net/sso.thomelab.net}
+cs_api=${cs_api/"/api/networks/abc/resources/def"/"/admin/realms/self-hosted-apps/clients/abc"}
+cs_tf_ua='HashiCorp Terraform/1.13.0 (+https://www.terraform.io) Terraform Plugin SDK/2.40.1'
+cs_out=$(cs_wl "$cs_tf_ua")
+grep -q 'public-node/terraform-keycloak-whitelist' <<<"$cs_out" && grep -qi 'whitelisted' <<<"$cs_out" \
+    || { echo "$cs_out" | tail -n 30 >&2; cs_fail "tofu's Keycloak read isn't whitelisted"; }
+cs_out=$(cs_wl "curl/8.0")
+if grep -qi 'whitelisted' <<<"$cs_out"; then echo "$cs_out" | tail -n 30 >&2; cs_fail "a Keycloak admin read from another user agent got whitelisted"; fi
+cs_api=${cs_api//'Status":200'/'Status":401'}
+cs_out=$(cs_wl "$cs_tf_ua")
+if grep -qi 'whitelisted' <<<"$cs_out"; then echo "$cs_out" | tail -n 30 >&2; cs_fail "a refused Keycloak admin read got whitelisted"; fi
 # The plugin pulls the ban list every 60 s
 for _ in $(seq 1 36); do [ "$(cs_status sso.thomelab.net)" = 403 ] && break; sleep 5; done
 s=$(cs_status sso.thomelab.net)

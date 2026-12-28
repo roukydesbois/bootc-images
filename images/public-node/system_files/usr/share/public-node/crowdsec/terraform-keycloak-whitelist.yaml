@@ -1,0 +1,15 @@
+# Whitelist (crowdsec.container, #274): tofu's Keycloak provider reads every
+# client, group and role one by one from the admin API: ~230 requests in a few
+# seconds, which crowdsecurity/http-crawl-non_statics took for a crawler,
+# banning the home address for 4 h (and with it SSO logins from every device).
+#
+# Narrow on purpose: a GET on the realm admin API, answered 200, from the
+# Terraform provider's user agent. The API only answers 200 to a valid admin
+# token, so a spoofed user agent alone isn't whitelisted, and probes (404s,
+# 401s) still count.
+name: public-node/terraform-keycloak-whitelist
+description: "Don't count the Terraform provider's authenticated Keycloak reads"
+whitelist:
+  reason: "tofu on Keycloak: authenticated GETs on the admin API"
+  expression:
+    - evt.Meta.http_verb == "GET" && evt.Meta.http_status == "200" && evt.Meta.http_path startsWith "/admin/realms/" && evt.Meta.http_user_agent startsWith "HashiCorp Terraform/"

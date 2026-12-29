@@ -144,6 +144,16 @@ endpoints:
   - "[STATUS] == 200"
   alerts:
   - type: ntfy
+# The homepage above still answers 200 when the SSO plugin doesn't match
+# CryptPad's version, but every app page hangs on "Loading..." (#278)
+- name: cryptpad-sso-plugin
+  group: Personal
+  url: "https://cryptpad.thomelab.net/sso/style.less"
+  interval: 60s
+  conditions:
+  - "[STATUS] == 200"
+  alerts:
+  - type: ntfy
 - name: karakeep
   group: Personal
   url: "https://karakeep.thomelab.net"

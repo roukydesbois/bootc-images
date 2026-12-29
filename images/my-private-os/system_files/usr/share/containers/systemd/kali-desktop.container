@@ -16,7 +16,7 @@ ConditionFileNotEmpty=/etc/kali-desktop/kali-desktop.env
 [Container]
 # No AutoUpdate: podman-auto-update only updates running containers. Renovate
 # bumps the digest, so a new image comes with an OS update.
-Image=docker.io/kasmweb/kali-rolling-desktop:1.18.0-rolling-weekly@sha256:c2d666fedba7fbf127e2477c7440e24cad503d23aead88a50b6664288f0b2818
+Image=docker.io/kasmweb/kali-rolling-desktop:1.19.0-rolling-weekly@sha256:da472d32c6e3f6aab6842a9d06fc9e72d18fda4bf66da90c2dcbe33f95174eba
 PublishPort=6901:6901
 # The image runs as UID 1000. Its own host range, above webtop's
 UIDMap=0:2147614719:65536

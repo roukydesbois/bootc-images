@@ -93,6 +93,22 @@
       "internalChecksFilter": "none"
     },
     {
+      // Digest updates (same tag, rebuilt image) of the travel Pi's
+      // containers and the tablet's base images merge once the build is
+      // green (#284). No minimumReleaseAge: ghcr.io and lscr.io give no
+      // release date, so the check would stay pending forever. Digests of
+      // everything else, the public node's services included, stay manual.
+      "automerge": true,
+      "labels": ["automerge"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "lscr.io/linuxserver/webtop",
+        "ghcr.io/ergochat/ergo",
+        "ghcr.io/ublue-os/**"
+      ],
+      "matchUpdateTypes": ["digest"]
+    },
+    {
       // Stateful or access-critical services stay manual whatever the
       // update: they migrate their database on upgrade (Keycloak,
       // Vaultwarden, NetBird management, Postgres), and NetBird is the way

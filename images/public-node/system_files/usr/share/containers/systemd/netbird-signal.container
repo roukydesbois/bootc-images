@@ -11,7 +11,7 @@ Requires=public-node-netbird-config.service
 ConditionPathExists=/etc/public-node/secrets/netbird/datastore-encryption-key
 
 [Container]
-Image=docker.io/netbirdio/signal:0.86.0@sha256:9c405b7b9b13f150da2835a16460f6fc4ee84654a242e330f46e3afa2862eaa9
+Image=docker.io/netbirdio/signal:0.86.1@sha256:3ea8739dc2c0de8a6b00968d3c40795e5251afa97192a70079dc7e775d090ee8
 ContainerName=netbird-signal
 Network=netbird.network
 PublishPort=127.0.0.1:8082:80

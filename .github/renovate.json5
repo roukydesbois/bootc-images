@@ -4,7 +4,10 @@
     "config:best-practices",
   ],
 
-  "rebaseWhen": "never",
+  // Not "never": Renovate then stops as soon as a PR's branch exists, before
+  // its automerge step, so nothing is ever merged (#280). Not "auto" either: it
+  // rebases every automerge PR after each merge, rebuilding the images.
+  "rebaseWhen": "conflicted",
 
   // Automerge (patch/minor rules below). Renovate merges itself once all
   // checks on the PR are green, instead of GitHub's auto-merge: the ruleset

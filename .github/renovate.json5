@@ -81,15 +81,16 @@
     },
     {
       // Patch and minor updates merge on their own once 3 days old, which
-      // gives upstream time to pull a broken release. The PR still opens
-      // at once (internalChecksFilter none) with a pending
-      // renovate/stability-days check. An update whose registry gives no
-      // release date keeps that check pending: it never automerges, but
-      // you still see the PR.
+      // gives upstream time to pull a broken release. Only registries that
+      // give a release date (Docker Hub, GitHub releases) can be held to
+      // that: with the default "timestamp-required", updates from quay.io,
+      // ghcr.io and codeberg.org stayed pending forever, without a PR
+      // (#286). "timestamp-optional" lets those through without the wait.
       "automerge": true,
       "labels": ["automerge"],
       "matchUpdateTypes": ["patch", "minor"],
       "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
       "internalChecksFilter": "none"
     },
     {

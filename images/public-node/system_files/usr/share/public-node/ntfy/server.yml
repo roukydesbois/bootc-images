@@ -54,6 +54,11 @@ auth-access:
   # prefix, so adding one doesn't need a change here.
   - "apps:apps-*:wo"
   - "thomas:apps-*:ro"
+  # UnifiedPush (Element X on the phone): the app registers a random topic
+  # starting with "up", and the push gateway posts to it anonymously. Don't
+  # name other topics up*: anyone can write there.
+  - "*:up*:wo"
+  - "thomas:up*:ro"
   # Home network (personal-ops)
   - "openwrt:personal-infra:wo"
   # Public read-only

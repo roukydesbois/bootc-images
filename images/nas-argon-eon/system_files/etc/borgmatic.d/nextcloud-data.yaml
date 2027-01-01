@@ -14,6 +14,10 @@ retry_wait: 60
 # the retry reuses the chunks already sent instead of uploading them all again.
 # Prune drops a checkpoint once a complete archive follows it
 checkpoint_interval: 120
+# In kiB/s: about 25 Mbit/s, against ~90 uncapped. Large uploads were reset
+# after 1 to 9 minutes on 2027-01-01 (#298); does a slower one get through?
+# 10 GB takes about an hour
+upload_rate_limit: 3000
 # A missing source path is a failure, not a warning: on 2026-11-09 a run that
 # couldn't read its sources still created an (empty) archive and reported success
 borg_exit_codes:
